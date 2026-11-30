@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.38.0 (2026-11-30)
+
 - Search results: *show all* next to artists, albums, playlists and podcasts opens all
   of that kind on a page of its own, as a grid of cards or a list (remembered)
 
