@@ -48,6 +48,15 @@ impl App {
             View::Crate => self.crate_page(ui, acts),
             View::Stats => self.stats_page(ui, acts),
             View::Recap(span) => self.recap_page(ui, *span, acts),
+            View::Results(_) => {
+                // Lent to the page for the frame rather than copied (it holds all
+                // the results); actions change the view only after the frame.
+                let view = std::mem::replace(&mut self.browse.view, View::Home);
+                if let View::Results(results) = &view {
+                    self.results_page(ui, results, acts);
+                }
+                self.browse.view = view;
+            }
         }
     }
 

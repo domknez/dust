@@ -12,10 +12,10 @@ use crate::ui::format::total_clock;
 use crate::ui::playlist_edit::{Dialog, Edit};
 use crate::ui::playlist_file::Format;
 use crate::ui::plays::when;
-use crate::ui::state::{Coll, CollSource, View, playable};
+use crate::ui::state::{Coll, CollSource, ResultsView, View, playable};
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
-use crate::ui::views::home::{CARD_ROW_HEIGHT, card_row};
+use crate::ui::views::home::{CARD_ROW_HEIGHT, card_strip, has_card, title_row};
 use crate::ui::widgets::{self, Columns, Playlists, RowMenu, Table, TrackMenu, column_captions, text_left};
 use eframe::egui::{self, Color32, CornerRadius, Key, KeyboardShortcut, Modifiers, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
@@ -68,7 +68,7 @@ impl App {
             let head = Rect::from_min_size(origin, vec2(width, header_height));
             ui.scope_builder(UiBuilder::new().max_rect(head), |ui| {
                 if self.browse.view == View::Search {
-                    self.search_header(ui, head, st, acts);
+                    self.search_header(ui, head, acts);
                 } else {
                     self.collection_header(ui, head, acts);
                 }
@@ -156,7 +156,8 @@ impl App {
             | View::Lyrics
             | View::Crate
             | View::Stats
-            | View::Recap(_) => Header::default(),
+            | View::Recap(_)
+            | View::Results(_) => Header::default(),
         }
     }
 
@@ -166,7 +167,7 @@ impl App {
         SEARCH_TOP + rows * CARD_ROW_HEIGHT + tracks_title + CAPTIONS
     }
 
-    fn search_header(&mut self, ui: &mut Ui, head: Rect, st: &Status, acts: &mut Actions) {
+    fn search_header(&mut self, ui: &mut Ui, head: Rect, acts: &mut Actions) {
         let p = colors();
         let title = if self.browse.searched.is_empty() { "Search".to_string() } else { format!("“{}”", self.browse.searched) };
         text_left(ui.painter(), head.min + vec2(0.0, 22.0), &title, ty::PAGE_TITLE, p.text, head.width());
@@ -185,7 +186,18 @@ impl App {
         );
         ui.scope_builder(UiBuilder::new().max_rect(rows), |ui| {
             for (i, section) in self.browse.search_sections.iter().enumerate() {
-                card_row(ui, &mut self.covers, ("search-row", i), section, st, self.prefs.new_only(), acts);
+                let items: Vec<&Item> = section.items.iter().filter(|it| has_card(it)).collect();
+                // More than fit across: all of them on a page of their own, to look
+                // through without scrolling sideways.
+                let label = format!("show all {} →", items.len());
+                let overflows = items.len() as f32 * (metrics::HOME_CARD + 16.0) > ui.available_width() + 16.0;
+                ui.add_space(26.0);
+                if title_row(ui, &section.title, overflows.then_some((("search", i), label.as_str()))) {
+                    let view = ResultsView { query: self.browse.searched.clone(), section: section.clone() };
+                    acts.push(Action::Open(View::Results(Box::new(view))));
+                }
+                ui.add_space(10.0);
+                card_strip(ui, &mut self.covers, ("search-row", i), &items, acts);
             }
         });
         if !self.browse.tracks.is_empty() {

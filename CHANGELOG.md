@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Search results: *show all* next to artists, albums, playlists and podcasts opens all
+  of that kind on a page of its own, as a grid of cards or a list (remembered)
+
 ## 0.37.0 (2026-11-27)
 
 - Artist pages show up to four genre tags next to the fan and release counts, looked

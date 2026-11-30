@@ -393,7 +393,15 @@ impl App {
                 library.favorite_shows.start(&self.jobs, move || client.favorite_shows())
             }
             View::Artists if library.followed.wants_load() => library.followed.start(&self.jobs, move || client.favorite_artists()),
-            View::Home | View::Albums | View::Podcasts | View::Artists | View::Lyrics | View::Crate | View::Stats | View::Recap(_) => {}
+            View::Home
+            | View::Albums
+            | View::Podcasts
+            | View::Artists
+            | View::Lyrics
+            | View::Crate
+            | View::Stats
+            | View::Recap(_)
+            | View::Results(_) => {}
             View::Artist(artist) => {
                 let id = artist.id.clone();
                 self.browse.artist_page.start(&self.jobs, move || client.artist(&id));
@@ -436,7 +444,8 @@ impl App {
             | View::Lyrics
             | View::Crate
             | View::Stats
-            | View::Recap(_) => {}
+            | View::Recap(_)
+            | View::Results(_) => {}
             View::Search if browse.search.trim().is_empty() => {}
             // A pasted link to the source opens what it points at instead of searching.
             View::Search if client.is_link(&browse.search) => {
@@ -973,6 +982,32 @@ mod tests {
         t.update(Action::Forward);
         assert_eq!(page(&t).0, View::Playlists);
         assert!(!t.app.browse.history.can_go_forward());
+    }
+
+    #[test]
+    fn all_of_a_kind_of_result_opens_without_loading_and_back_finds_the_search() {
+        use crate::model::{Item, ItemKind};
+        let mut t = logged_in();
+        t.app.browse.search = "daft punk".into();
+        t.update(Action::Open(View::Search));
+        let album = |id: &str| Item {
+            kind: ItemKind::Album,
+            id: id.into(),
+            title: id.into(),
+            subtitle: String::new(),
+            picture: None,
+            release: None,
+        };
+        let results =
+            super::super::state::ResultsView { query: "daft punk".into(), section: Section::new("Albums", vec![album("1"), album("2")]) };
+        let jobs = t.jobs.waiting();
+        t.update(Action::Open(View::Results(Box::new(results.clone()))));
+        assert_eq!(page(&t).0, View::Results(Box::new(results)));
+        assert_eq!(t.jobs.waiting(), jobs, "the results are there already");
+        t.update(Action::ResultsAsList(true));
+        assert!(t.app.prefs.results_list);
+        t.update(Action::Back);
+        assert_eq!(page(&t), (View::Search, "daft punk"));
     }
 
     #[test]

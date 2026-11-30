@@ -67,7 +67,7 @@ impl ItemKind {
 }
 
 /// A titled row of cards.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub title: String,
     pub items: Vec<Item>,

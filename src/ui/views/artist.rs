@@ -273,7 +273,7 @@ fn caption(ui: &Ui, at: egui::Pos2, text: &str) {
 }
 
 /// Small mono tabs, right-aligned at `right_top`; returns the one clicked.
-fn tabs(ui: &Ui, right_top: egui::Pos2, labels: &[&str], selected: usize) -> Option<usize> {
+pub(in crate::ui) fn tabs(ui: &Ui, right_top: egui::Pos2, labels: &[&str], selected: usize) -> Option<usize> {
     let p = colors();
     let mut x = right_top.x;
     let mut clicked = None;
@@ -281,7 +281,7 @@ fn tabs(ui: &Ui, right_top: egui::Pos2, labels: &[&str], selected: usize) -> Opt
         let width = ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), p.text).size().x + 16.0;
         let rect = Rect::from_min_size(pos2(x - width, right_top.y - 10.0), vec2(width, 22.0));
         x -= width + 4.0;
-        let resp = ui.interact(rect, ui.scope_id().with(("discography-tab", i)), Sense::click());
+        let resp = ui.interact(rect, ui.scope_id().with(("tab", i)), Sense::click());
         let on = i == selected;
         let color = match (on, resp.hovered()) {
             (true, _) => p.bg,

@@ -121,6 +121,9 @@ and *Connect a Navidrome server*.
   to an hour the music fades out over 30 seconds and pauses (your volume is back for
   the next play), or it stops at the end of the track, the album (after its last track
   in the queue) or the queue (even on repeat); the next track waits for play
+- **Search results:** artists, albums, playlists and podcasts in rows of cards over the
+  tracks; *show all* opens all of one kind on a page of its own, as a grid of cards or
+  a list (picked at the top, and remembered)
 - **Artist pages:** popular tracks and the full discography, plus related artists; click
   any artist name to get there. *Mix* plays songs by the artist and artists like them.
   Hovering a release in the discography shows a play button that plays it in place of

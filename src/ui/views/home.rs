@@ -90,6 +90,17 @@ pub(in crate::ui) fn card_row(
     ui.add_space(26.0);
     section_title(ui, section, acts);
     ui.add_space(10.0);
+    card_strip(ui, covers, id, &items, acts);
+}
+
+/// Cards in a row that scrolls sideways.
+pub(in crate::ui) fn card_strip(
+    ui: &mut Ui,
+    covers: &mut Covers,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    items: &[&Item],
+    acts: &mut Actions,
+) {
     egui::ScrollArea::horizontal()
         .id_salt(id)
         .auto_shrink([false, true])
@@ -109,19 +120,28 @@ pub(in crate::ui) fn card_row(
 /// A section's title in small capitals, with "see all →" on the right when there's
 /// a page with all of it.
 pub(in crate::ui) fn section_title(ui: &mut Ui, section: &Section, acts: &mut Actions) {
+    let link = section.more.as_ref().map(|more| (more, "see all →"));
+    if title_row(ui, &section.title, link) {
+        let more = section.more.as_deref().unwrap_or_default();
+        acts.push(Action::Open(View::Channel(Box::new(ChannelView::new(more, &section.title)))));
+    }
+}
+
+/// A title in small capitals, with a link on the right when there's one (an id
+/// for it, unique on the page, and its label); returns whether it was clicked.
+pub(in crate::ui) fn title_row(ui: &mut Ui, title: &str, link: Option<(impl std::hash::Hash + std::fmt::Debug, &str)>) -> bool {
     let p = colors();
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     let mut title_width = r.width();
-    if let Some(more) = &section.more {
-        let label = "see all →";
-        let width = ui.painter().layout_no_wrap(label.into(), ty::META.font(), p.accent).size().x;
+    let mut clicked = false;
+    if let Some((id, label)) = link {
+        let width = ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), p.accent).size().x;
         let at = pos2(r.right() - width, r.center().y);
-        if widgets::text_link(ui, ("see-all", more), at, label, ty::META, p.accent, p.text, width).0.clicked() {
-            acts.push(Action::Open(View::Channel(Box::new(ChannelView::new(more, &section.title)))));
-        }
+        clicked = widgets::text_link(ui, ("see-all", id), at, label, ty::META, p.accent, p.text, width).0.clicked();
         title_width -= width + 16.0;
     }
-    text_left(ui.painter(), pos2(r.left(), r.center().y), &section.title.to_uppercase(), ty::OVERLINE, p.dim, title_width);
+    text_left(ui.painter(), pos2(r.left(), r.center().y), &title.to_uppercase(), ty::OVERLINE, p.dim, title_width);
+    clicked
 }
 
 /// Whether `item` gets a card: a list of tracks, or a channel's page.

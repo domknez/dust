@@ -128,6 +128,8 @@ pub enum Action {
     Switch(Switch, bool),
     /// Flow leaves out the tracks heard before, or not.
     FlowNewOnly(bool),
+    /// "Show all" search results as a list (or a grid).
+    ResultsAsList(bool),
     AutoUpdate(bool),
     CheckForUpdates,
     /// The sidebar's update button: install and restart, or open the download page.
@@ -285,6 +287,7 @@ impl App {
             Action::ToggleReportListens => self.toggle_report_listens(),
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
+            Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),
             Action::FlowNewOnly(on) => {
                 self.prefs.update(|p| p.flow_new_only = on);
                 self.player.send(Cmd::FlowNewOnly(on));

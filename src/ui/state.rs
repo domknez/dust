@@ -28,6 +28,16 @@ pub enum View {
     Stats,
     /// A month or year of listening, as highlights.
     Recap(crate::ui::recap::Span),
+    /// All of one kind of search result ("show all").
+    Results(Box<ResultsView>),
+}
+
+/// One kind of search result in full: the query and its hits (already found, so
+/// the page needs no loading and Back finds it as it was).
+#[derive(Clone, PartialEq, Debug)]
+pub struct ResultsView {
+    pub query: String,
+    pub section: crate::model::Section,
 }
 
 /// A page of sections being shown: which, and its title for before it loads.

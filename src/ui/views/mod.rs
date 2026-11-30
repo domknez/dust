@@ -18,6 +18,7 @@ mod playlists;
 mod profile_picker;
 mod queue;
 mod recap_view;
+mod results;
 mod settings;
 mod sidebar;
 mod sleep_timer;
