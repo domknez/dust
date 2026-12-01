@@ -174,7 +174,7 @@ impl crate::ui::app::App {
 
     /// The artists heard most in the last [`LISTENED_DAYS`], by plays heard through.
     pub(in crate::ui) fn listened_artists(&self, source: &str, now: u64) -> Artists {
-        let since = now.saturating_sub(LISTENED_DAYS * crate::ui::smart::DAY);
+        let since = now.saturating_sub(LISTENED_DAYS * 24 * 60 * 60);
         let mut count: std::collections::HashMap<(String, String), u32> = std::collections::HashMap::new();
         for play in self.plays.oldest_first(source).into_iter().filter(|p| p.at >= since && !p.skipped) {
             if let Some(artist) = play.track.artists.first().filter(|a| !a.id.is_empty()) {

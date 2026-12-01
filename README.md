@@ -98,10 +98,7 @@ and *Connect a Navidrome server*.
   you heard, from any source, newest first by day, with the Flow or album it came from
   and skips marked. Click one to hear it again, right-click to queue it or add it to a
   playlist, the heart likes it. dust keeps the last 15,000 on this computer (about a
-  year), so it works without Deezer's listening reports too. At the top of the
-  *history* tab, *Made from your history* has four lists that open like playlists: *On
-  repeat*, *Found lately*, *Not heard in a while* (liked or played often, not lately)
-  and *Never skipped*; they're in the command palette too
+  year), so it works without Deezer's listening reports too
 - **Shuffle and repeat** (all or one) in the player bar; both are remembered between runs.
   Shuffle keeps the same artist from playing twice in a row where the list allows it,
   and, with the play history on, tends to bring up tracks you haven't heard for a while
@@ -295,7 +292,7 @@ sections on the left:
   *Report plays to the server*, for the source in use (on by default)
 - **Features:** turn off the parts of dust you don't use: the **Crate** (with new
   releases going in it), the **play history** (no plays recorded; the history tab,
-  the lists made from it and the new-to-you marks go too), **lyrics** and
+  the new-to-you marks go too), **lyrics** and
   **AirPlay** (no looking for speakers on the network) and **artist genres** (no
   MusicBrainz lookups). Turned off, a part is hidden
   everywhere: sidebar, panel tabs, menus, shortcuts and the command palette. What it
@@ -442,7 +439,6 @@ src/
 │                      the account menu's rows (MENU), the server form
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── plays.rs       the play history (history.jsonl, next to the settings file)
-│   ├── smart.rs       lists made from the play history (On repeat, Found lately, …)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)
 │   ├── palette.rs     the command palette (⌘K)

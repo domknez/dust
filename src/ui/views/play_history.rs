@@ -1,7 +1,7 @@
-//! The *history* tab of the panel on the right: the lists made from the history,
-//! then the tracks heard on this source, newest first, by day, with the Flow or
-//! album they came from; skips marked. Click one to hear it again (it goes in after
-//! the track playing), right-click for the track menu, the heart likes it.
+//! The *history* tab of the panel on the right: the tracks heard on this source,
+//! newest first, by day, with the Flow or album they came from; skips marked. Click
+//! one to hear it again (it goes in after the track playing), right-click for the
+//! track menu, the heart likes it.
 
 use crate::model::Likeable;
 use crate::ui::action::{Action, Actions};
@@ -9,14 +9,11 @@ use crate::ui::app::App;
 use crate::ui::crate_store::Thing;
 use crate::ui::format::{mmss, thousands};
 use crate::ui::plays::{KEEP, Play, flow_label, when};
-use crate::ui::smart::Smart;
-use crate::ui::state::{Coll, CollSource};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
 use crate::ui::widgets::{self, MenuTarget, Playlists, TrackMenu, text_left};
 use eframe::egui::{self, Align2, CornerRadius, RichText, Sense, Ui, pos2, vec2};
 
-/// Plays the panel lists, newest first; the lists made from the history count all
-/// of them.
+/// Plays the panel lists, newest first.
 const SHOWN: usize = 1000;
 
 /// A line of the history: a day, where a run of plays came from, the end of such a
@@ -67,8 +64,6 @@ impl App {
         let mix = self.features().track_mix;
         let p = colors();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            smart_lists(ui, acts);
-            ui.add_space(14.0);
             for (i, line) in lines.iter().enumerate() {
                 match line {
                     Line::Day(day) => {
@@ -134,7 +129,7 @@ impl App {
             }
             ui.add_space(14.0);
             let note = format!(
-                "The latest {} plays. dust keeps the last {} for the lists made from them.",
+                "The latest {} plays. dust keeps the last {} for shuffle and the new-to-you marks.",
                 thousands(SHOWN as u64),
                 thousands(KEEP as u64)
             );
@@ -143,25 +138,6 @@ impl App {
         });
         self.history_view.lines = Some((key, lines));
     }
-}
-
-/// The lists made from the history, as pills: a click opens one, right-click plays
-/// or queues it.
-fn smart_lists(ui: &mut Ui, acts: &mut Actions) {
-    widgets::caption(ui, "MADE FROM YOUR HISTORY");
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for which in Smart::ALL {
-            let resp = widgets::pill(ui, which.title(), None, false).on_hover_text(which.about());
-            if let Some(mode) = widgets::queue_menu(&resp) {
-                acts.push(Action::PlaySource(CollSource::History(which), mode));
-            }
-            if resp.clicked() {
-                acts.push(Action::OpenCollection(Coll::history(which)));
-            }
-        }
-    });
 }
 
 /// The history as lines: a day heading before each day's plays, and where a run of

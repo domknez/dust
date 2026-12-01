@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The lists made from your history (*On repeat*, *Found lately*, *Not heard in a
+  while*, *Never skipped*) are gone too
+
 ## 0.39.0 (2026-12-01)
 
 - *new to me only* is gone from the Flow panel: Deezer already keeps Flow away from

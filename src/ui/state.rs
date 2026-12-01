@@ -98,22 +98,15 @@ pub enum CollSource {
     ArtistMix(String),
     /// A podcast: its episodes, newest first.
     Show(String),
-    /// A list made from the play history; worked out here, not fetched.
-    History(crate::ui::smart::Smart),
 }
 
 /// Getting a list's tracks, made ready to run in the background.
 pub type Fetch = Box<dyn FnOnce() -> crate::model::Result<Vec<Track>> + Send>;
 
 impl CollSource {
-    /// How to get the tracks: from `client`, or (a list made from the play
-    /// history) worked out now by `history`.
-    pub fn fetcher(self, client: crate::source::Shared, history: impl FnOnce(crate::ui::smart::Smart) -> Vec<Track>) -> Fetch {
+    /// How to get the tracks from `client`.
+    pub fn fetcher(self, client: crate::source::Shared) -> Fetch {
         match self {
-            CollSource::History(which) => {
-                let tracks = history(which);
-                Box::new(move || Ok(tracks))
-            }
             CollSource::Playlist(id) => Box::new(move || client.playlist(&id)),
             CollSource::Album(id) => Box::new(move || client.album(&id)),
             CollSource::Artist(id) | CollSource::TopTracks(id) => Box::new(move || client.artist_top(&id)),
@@ -137,17 +130,6 @@ pub struct Coll {
 }
 
 impl Coll {
-    /// A list made from the play history.
-    pub fn history(which: crate::ui::smart::Smart) -> Self {
-        Coll {
-            source: CollSource::History(which),
-            kind: "FROM YOUR HISTORY",
-            title: which.title().to_string(),
-            subtitle: which.about(),
-            picture: None,
-        }
-    }
-
     /// The album a track is on, if Deezer said which.
     pub fn album_of(track: &Track) -> Option<Self> {
         (!track.album_id.is_empty()).then(|| Coll {

@@ -12,7 +12,7 @@
 //! - [`sources`]: the logged-in music sources: connecting, switching, the account menu's rows
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
 //! - [`selection`]: the rows picked in the track list on screen
-//! - [`plays`]: the play history, kept on this computer; [`smart`]: lists made from it
+//! - [`plays`]: the play history, kept on this computer
 //! - [`crate_store`]: the Crate, things to check out later; [`sync`]: where it and
 //!   the play history are kept, synced through a folder, backed up daily
 //! - [`release_watch`]: new releases from the artists followed and listened to
@@ -44,7 +44,6 @@ mod plays;
 mod release_watch;
 mod selection;
 mod shortcuts;
-mod smart;
 mod sources;
 mod state;
 mod style;

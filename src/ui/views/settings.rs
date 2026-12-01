@@ -184,7 +184,7 @@ impl App {
                 acts.push(Action::ReleaseAlerts(!self.prefs.release_alerts));
             }
         }
-        let sub = "What you've heard: the history tab, lists made from it, new-to-you marks";
+        let sub = "What you've heard: the history tab, new-to-you marks, shuffle that favours the unheard";
         row(ui, acts, Switch::History, "Play history", sub);
         row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button");
         row(ui, acts, Switch::AirPlay, "AirPlay speakers", "Look for speakers on the network to play on");

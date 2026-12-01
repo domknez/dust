@@ -8,7 +8,7 @@
 
 use super::action::Action;
 use super::app::{App, SidePanel};
-use super::state::{ChannelView, CollSource, View};
+use super::state::{ChannelView, View};
 use super::widgets::TrackMenu;
 use crate::output::Output;
 use eframe::egui::{self, Key};
@@ -138,7 +138,6 @@ impl App {
         match view {
             View::Crate => self.prefs.crate_on,
             View::Lyrics => self.prefs.lyrics,
-            View::Collection(coll) if matches!(coll.source, CollSource::History(_)) => self.prefs.history_on,
             _ => Page::of(view).is_none_or(|page| self.page_on(page)),
         }
     }
@@ -157,7 +156,6 @@ impl App {
         match action {
             Action::Open(view) => self.view_allowed(view),
             Action::OpenCollection(coll) => self.view_allowed(&View::Collection(Box::new(coll.clone()))),
-            Action::PlaySource(CollSource::History(_), _) => prefs.history_on,
             Action::SaveToCrate(..)
             | Action::CrateNote(_)
             | Action::Crate(_)
@@ -221,8 +219,6 @@ mod tests {
     use crate::player::Cmd;
     use crate::ui::app::testing::*;
     use crate::ui::crate_store::Thing;
-    use crate::ui::smart::Smart;
-    use crate::ui::state::Coll;
 
     fn app(settings: &str) -> TestApp {
         let mut t = TestApp::new(settings);
@@ -287,7 +283,6 @@ mod tests {
         assert!(!a.allows(&Action::Open(View::Crate)));
         assert!(!a.allows(&Action::ShowPanel(Some(SidePanel::Crate))));
         assert!(!a.allows(&Action::ShowPanel(Some(SidePanel::History))));
-        assert!(!a.allows(&Action::OpenCollection(Coll::history(Smart::OnRepeat))));
         assert!(!a.allows(&Action::ToggleLyrics));
         assert!(!a.allows(&Action::FindSpeakers));
         assert!(!a.allows(&Action::Open(View::Albums)));
@@ -354,8 +349,7 @@ mod tests {
     fn the_palette_offers_nothing_turned_off() {
         let all = palette(&logged_in(""), Some(1));
         let off = palette(&logged_in("crate=false\nhistory=false\nlyrics=false\nhidden_pages=albums"), Some(1));
-        let on_repeat = Smart::OnRepeat.title().to_string();
-        for label in ["Crate", "Lyrics", "Show the play history", "Albums", on_repeat.as_str()] {
+        for label in ["Crate", "Lyrics", "Show the play history", "Albums"] {
             assert!(all.iter().any(|l| l == label), "{label} offered with everything on");
             assert!(!off.iter().any(|l| l == label), "{label} not offered when off");
         }

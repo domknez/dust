@@ -10,8 +10,8 @@ use crate::ui::sync::Log;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// Plays kept, across sources and computers: about a year of listening, for the
-/// lists made from it and shuffle.
+/// Plays kept, across sources and computers: about a year of listening, for
+/// shuffle, the new-to-you marks and release alerts.
 pub const KEEP: usize = 15_000;
 /// This computer's file is rewritten with the last [`KEEP`] once it holds this many
 /// lines.
