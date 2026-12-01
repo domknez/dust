@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.39.0 (2026-12-01)
+
 - *new to me only* is gone from the Flow panel: Deezer already keeps Flow away from
   what you've played a lot, on every device, while dust knew only what was played
   in dust
