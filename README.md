@@ -71,8 +71,7 @@ and *Connect a Navidrome server*.
   finds each track on Deezer or your server, the right version by artist, title and
   length, shows what it couldn't find (to copy), then creates the playlist
 - **Endless play:** Deezer's Flow and the server's Radio keep going, fetching more as you
-  listen. *new to me only* on the Flow panel leaves out tracks already in your play
-  history, and a lime dot in *up next* marks each track you've never heard
+  listen. A lime dot in *up next* marks each track you've never heard
 - **Seeking** on a waveform-style progress bar
 - **Lyrics:** the lyrics button in the player bar opens the playing track's lyrics as a
   page of their own (Back, `Esc` or the button again returns), with the queue still
@@ -99,20 +98,10 @@ and *Connect a Navidrome server*.
   you heard, from any source, newest first by day, with the Flow or album it came from
   and skips marked. Click one to hear it again, right-click to queue it or add it to a
   playlist, the heart likes it. dust keeps the last 15,000 on this computer (about a
-  year), so it works without Deezer's listening reports too
-- **Listening:** a page (in the sidebar) of what that history adds up to over the last
-  week, month, year or all of it: time listened, tracks heard and skipped, artists and
-  how many you heard for the first time, a chart by day or month, top artists, albums
-  and tracks, the artists you discovered, and what you played this week a year ago.
-  Under *Made from your history* are four lists that open like playlists: *On
+  year), so it works without Deezer's listening reports too. At the top of the
+  *history* tab, *Made from your history* has four lists that open like playlists: *On
   repeat*, *Found lately*, *Not heard in a while* (liked or played often, not lately)
   and *Never skipped*; they're in the command palette too
-- **Recap:** *Monthly recap* and *Yearly recap* (on Listening, and in `⌘K`) sum up one
-  calendar month or year: how long you listened and how it compares to the one before,
-  how many days you listened and your longest run of days in a row, your busiest day,
-  the time of day you listen most, a chart, top artists, albums and tracks, and the
-  artists you first heard then. ‹ › step back and forward; *Play top tracks* and
-  *Save as playlist* take its 50 most played tracks
 - **Shuffle and repeat** (all or one) in the player bar; both are remembered between runs.
   Shuffle keeps the same artist from playing twice in a row where the list allows it,
   and, with the play history on, tends to bring up tracks you haven't heard for a while
@@ -282,7 +271,7 @@ sign-in works; Google and Apple sign-in may refuse embedded browsers.
 listening?* after sign-in with the members that can be listened as (members who made
 their profile private are left out). The choice is kept in the keychain with the
 session; *Switch profile…* in the account menu changes it. Each member has their own
-play history (and so what counts as heard for *new to me only*), Crate (notes without a
+play history, Crate (notes without a
 track are shared), saved queue and new-release alerts. If Deezer doesn't confirm the switch, dust stays as before and says
 so; if it stops answering as the member later, dust asks to log in again rather than act
 as the plan owner.
@@ -306,7 +295,7 @@ sections on the left:
   *Report plays to the server*, for the source in use (on by default)
 - **Features:** turn off the parts of dust you don't use: the **Crate** (with new
   releases going in it), the **play history** (no plays recorded; the history tab,
-  Listening, the lists made from it and the new-to-you marks go too), **lyrics** and
+  the lists made from it and the new-to-you marks go too), **lyrics** and
   **AirPlay** (no looking for speakers on the network) and **artist genres** (no
   MusicBrainz lookups). Turned off, a part is hidden
   everywhere: sidebar, panel tabs, menus, shortcuts and the command palette. What it
@@ -453,7 +442,7 @@ src/
 │                      the account menu's rows (MENU), the server form
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── plays.rs       the play history (history.jsonl, next to the settings file)
-│   ├── stats.rs       what the play history adds up to (the Listening page)
+│   ├── smart.rs       lists made from the play history (On repeat, Found lately, …)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)
 │   ├── palette.rs     the command palette (⌘K)

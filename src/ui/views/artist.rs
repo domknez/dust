@@ -125,7 +125,7 @@ impl App {
             // Playlists featuring them, related artists.
             for (i, section) in page.sections.iter().enumerate() {
                 if !DISCOGRAPHY.iter().any(|(group, _)| section.title == group.title()) {
-                    card_row(ui, &mut self.covers, ("artist-row", i), section, st, self.prefs.new_only(), acts);
+                    card_row(ui, &mut self.covers, ("artist-row", i), section, st, acts);
                 }
             }
             ui.add_space(28.0);

@@ -93,8 +93,6 @@ pub struct Engine {
     quality: Quality,
     queue: Queue,
     listens: ListenTracker,
-    /// Flow leaves out the tracks heard before, see [`Cmd::FlowNewOnly`].
-    flow_new_only: bool,
     output: Output,
     sink: Option<Box<dyn Sink>>,
     make_sink: SinkFactory,
@@ -143,7 +141,6 @@ impl Engine {
             quality: Quality::Mp3_320,
             queue: Queue::default(),
             listens: ListenTracker::new(),
-            flow_new_only: false,
             output: Output::Local,
             sink: None,
             make_sink,
@@ -231,7 +228,6 @@ impl Engine {
             }
             Cmd::ReportListens(on) => self.listens.enabled = on,
             Cmd::Heard(heard) => self.queue.set_heard(heard),
-            Cmd::FlowNewOnly(on) => self.flow_new_only = on,
             Cmd::Output(o) => self.switch_output(o),
             Cmd::Quit(done) => {
                 // Dropping the sink tears its session down (briefly, see the sink).
@@ -436,7 +432,7 @@ impl Engine {
     fn extend_flow(&mut self) -> bool {
         let (Some(flow), Some(library)) = (self.queue.flow.clone(), self.library.clone()) else { return false };
         match library.flow(flow.mood.as_deref()) {
-            Ok(tracks) => self.queue.extend_flow(tracks, self.flow_new_only),
+            Ok(tracks) => self.queue.extend_unique(tracks),
             Err(e) => {
                 self.error(format!("Flow: {e}"));
                 false
@@ -596,7 +592,7 @@ impl Engine {
         }
         if let Some((flow, tracks)) = self.preload.as_mut().and_then(Preload::poll) {
             // Still the same Flow (not cleared or replaced meanwhile), and new tracks.
-            if self.queue.flow.as_ref() == Some(&flow) && self.queue.extend_flow(tracks, self.flow_new_only) {
+            if self.queue.flow.as_ref() == Some(&flow) && self.queue.extend_unique(tracks) {
                 self.preload = None;
             }
         }
@@ -1694,20 +1690,6 @@ mod tests {
         assert!(e.playing, "Flow keeps going");
         assert!(e.queue.index() >= 3, "moved past the first batch");
         assert_eq!(e.status.lock().unwrap().flow, Some(Flow { mood: Some("chill".into()) }));
-    }
-
-    #[test]
-    fn flow_leaves_out_heard_tracks_only_when_asked() {
-        let heard: Arc<crate::player::LastHeard> = Arc::new([(track(100, 2).id, 1)].into());
-        let first = |new_only: bool| {
-            let (mut e, _library, _tx) = engine(FakeLibrary::default());
-            e.handle(Cmd::Heard(Some(heard.clone())));
-            e.handle(Cmd::FlowNewOnly(new_only));
-            e.handle(Cmd::PlayFlow(None));
-            now_playing(&e)
-        };
-        assert_eq!(first(false), Some(100), "the history alone doesn't change Flow");
-        assert_eq!(first(true), Some(101), "new to me only: the heard one is left out");
     }
 
     #[test]

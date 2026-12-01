@@ -97,8 +97,7 @@ impl App {
     }
 
     /// Tell the player the play history of the source in use: shuffle favours
-    /// what wasn't heard for a while, and Flow can leave out what was (*new to me
-    /// only*). Nothing with the history off.
+    /// what wasn't heard for a while. Nothing with the history off.
     pub(super) fn send_heard(&self) {
         let heard = self.prefs.history_on.then(|| std::sync::Arc::new(self.plays.last_heard(self.data_key())));
         self.player.send(Cmd::Heard(heard));
@@ -139,8 +138,6 @@ pub struct App {
     /// Things to check out later, kept on this computer, and what's being done
     /// with them.
     pub(super) crates: super::views::Crates,
-    pub(super) stats_view: super::views::StatsView,
-    pub(super) recap_view: super::views::RecapView,
     pub(super) history_view: super::views::HistoryView,
     /// New releases looked for, of the source in use.
     pub(super) releases: super::release_watch::Watch,
@@ -226,7 +223,6 @@ impl App {
     pub(super) fn with(ctx: &egui::Context, prefs: Prefs, player: PlayerHandle, jobs: Jobs, queues: QueueFiles) -> Self {
         player.send(Cmd::Shuffle(prefs.shuffle));
         player.send(Cmd::Repeat(prefs.repeat));
-        player.send(Cmd::FlowNewOnly(prefs.flow_new_only));
         let sync_dir = prefs.sync_folder.as_ref().filter(|_| !prefs.device.is_empty()).map(|f| SyncDir::new(f, &prefs.device));
         let plays = Plays::load(Log::new("history", queues.dir(), sync_dir.as_ref()));
         let store = Crate::load(Log::new("crate", queues.dir(), sync_dir.as_ref()));
@@ -244,8 +240,6 @@ impl App {
             side_tab: SidePanel::Queue,
             plays,
             crates: super::views::Crates::new(store),
-            stats_view: Default::default(),
-            recap_view: Default::default(),
             history_view: Default::default(),
             releases: Default::default(),
             importing: Default::default(),
@@ -393,15 +387,7 @@ impl App {
                 library.favorite_shows.start(&self.jobs, move || client.favorite_shows())
             }
             View::Artists if library.followed.wants_load() => library.followed.start(&self.jobs, move || client.favorite_artists()),
-            View::Home
-            | View::Albums
-            | View::Podcasts
-            | View::Artists
-            | View::Lyrics
-            | View::Crate
-            | View::Stats
-            | View::Recap(_)
-            | View::Results(_) => {}
+            View::Home | View::Albums | View::Podcasts | View::Artists | View::Lyrics | View::Crate | View::Results(_) => {}
             View::Artist(artist) => {
                 let id = artist.id.clone();
                 self.browse.artist_page.start(&self.jobs, move || client.artist(&id));
@@ -443,8 +429,6 @@ impl App {
             | View::Channel(_)
             | View::Lyrics
             | View::Crate
-            | View::Stats
-            | View::Recap(_)
             | View::Results(_) => {}
             View::Search if browse.search.trim().is_empty() => {}
             // A pasted link to the source opens what it points at instead of searching.
@@ -481,11 +465,11 @@ impl App {
     }
 
     /// The tracks of a list made from the play history (the source in use's).
-    pub(super) fn history_list(&self, which: super::stats::Smart) -> Vec<Track> {
+    pub(super) fn history_list(&self, which: super::smart::Smart) -> Vec<Track> {
         let source = self.data_key();
         let now = crate::clock::unix_now();
         let likes = &self.library.likes.likes;
-        super::stats::smart_list(&self.plays.oldest_first(source), which, now, &|id| likes.tracks.contains(id))
+        super::smart::smart_list(&self.plays.oldest_first(source), which, now, &|id| likes.tracks.contains(id))
     }
 
     /// Open a collection; artists get their full page instead of a track list.
@@ -1041,7 +1025,7 @@ mod tests {
     #[test]
     fn lists_from_the_history_open_and_play_without_the_network() {
         use crate::ui::plays::Play;
-        use crate::ui::stats::Smart;
+        use crate::ui::smart::Smart;
         let mut t = logged_in();
         let now = jiff::Timestamp::now().as_second() as u64;
         for (ago, id) in [(300, 1), (200, 1), (100, 2)] {
@@ -1165,10 +1149,7 @@ mod tests {
     #[test]
     fn the_app_starts_with_nothing_running() {
         let t = TestApp::new("shuffle=true\nrepeat=all\n");
-        assert!(
-            matches!(t.sent()[..], [Cmd::Shuffle(true), Cmd::Repeat(Repeat::All), Cmd::FlowNewOnly(false)]),
-            "the player gets the saved modes"
-        );
+        assert!(matches!(t.sent()[..], [Cmd::Shuffle(true), Cmd::Repeat(Repeat::All)]), "the player gets the saved modes");
         assert_eq!(t.jobs.waiting(), 0);
         assert!(t.app.client.is_none() && t.app.discovery.is_none() && t.app.now_playing.is_none());
         assert!(t.queues().load(deezer::ID.queue_file).is_none());

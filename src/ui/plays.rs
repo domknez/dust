@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 /// Plays kept, across sources and computers: about a year of listening, for the
-/// stats.
+/// lists made from it and shuffle.
 pub const KEEP: usize = 15_000;
 /// This computer's file is rewritten with the last [`KEEP`] once it holds this many
 /// lines.
@@ -299,11 +299,6 @@ pub mod when {
     /// The local day `unix` falls on.
     pub fn day(unix: u64, zone: &TimeZone) -> Option<Date> {
         local(unix, zone).map(|z| z.date())
-    }
-
-    /// The local hour of the day `unix` falls in, 0–23.
-    pub fn hour(unix: u64, zone: &TimeZone) -> Option<i8> {
-        local(unix, zone).map(|z| z.hour())
     }
 
     /// "21:47".

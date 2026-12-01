@@ -14,7 +14,7 @@ mod text;
 mod track_table;
 
 pub use art::{cover, tile};
-pub use cards::{CardClick, FlowPick, card, channel_card, flow_panel, play_knob, queue_row};
+pub use cards::{CardClick, card, channel_card, flow_panel, play_knob, queue_row};
 pub use controls::{
     PILL_HEIGHT, chip, heart_at, icon_button, icon_button_width, icon_pill, pill, pill_fit, pill_width, play_button, segmented, tag,
     text_field, thin_slider, wave_slider,

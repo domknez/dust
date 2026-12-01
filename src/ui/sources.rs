@@ -730,7 +730,7 @@ mod tests {
 
     #[test]
     fn the_player_gets_the_history_of_the_member_in_use() {
-        let mut t = TestApp::new("flow_new_only=true\n");
+        let mut t = TestApp::new("");
         let play = |source: &str, id| crate::ui::plays::Play {
             source: source.into(),
             at: 1,

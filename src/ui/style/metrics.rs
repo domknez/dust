@@ -68,8 +68,6 @@ pub mod radius {
     pub const BAR: u8 = 1;
     /// A slider's knob, a toast's colour stripe.
     pub const KNOB: u8 = 2;
-    /// Tick boxes.
-    pub const CHECK: u8 = 3;
     /// Small thumbnails, tags.
     pub const THUMB: u8 = 4;
     /// The lit segment of a segmented control, small chips on cards.

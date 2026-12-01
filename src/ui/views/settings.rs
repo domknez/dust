@@ -184,7 +184,7 @@ impl App {
                 acts.push(Action::ReleaseAlerts(!self.prefs.release_alerts));
             }
         }
-        let sub = "What you've heard: the history tab, Listening, lists made from it, new-to-you marks";
+        let sub = "What you've heard: the history tab, lists made from it, new-to-you marks";
         row(ui, acts, Switch::History, "Play history", sub);
         row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button");
         row(ui, acts, Switch::AirPlay, "AirPlay speakers", "Look for speakers on the network to play on");
@@ -194,15 +194,10 @@ impl App {
     /// Which pages the sidebar lists (Home and Search always).
     fn sidebar_switches(&self, ui: &mut Ui, acts: &mut Actions) {
         widgets::caption(ui, "PAGES IN THE SIDEBAR");
-        for page in Page::ALL.into_iter().filter(|p| self.has_page(*p) || *p == Page::Listening) {
+        for page in Page::ALL.into_iter().filter(|p| self.has_page(*p)) {
             let switch = Switch::Page(page);
             let on = self.switch_on(switch);
-            // Listening is made from the play history.
-            let (enabled, sub) = match page {
-                Page::Listening if !self.prefs.history_on => (false, Some("Needs the play history (Features)")),
-                _ => (true, None),
-            };
-            if widgets::switch_row(ui, page.label(), sub, on && enabled, enabled).clicked() {
+            if widgets::switch_row(ui, page.label(), None, on, true).clicked() {
                 acts.push(Action::Switch(switch, !on));
             }
         }

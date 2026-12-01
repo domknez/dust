@@ -84,10 +84,6 @@ pub enum Action {
     Crate(Change),
     /// The Crate page, with this entry shown and/or this filter.
     OpenCrate(Option<String>, Option<Filter>),
-    /// The recap of a month (or a year) to start with, see [`recap::opening`](crate::ui::recap::opening).
-    OpenRecap {
-        month: bool,
-    },
     /// Play the Crate's new tracks, albums and artists.
     PlayCrate,
     /// Search the source for this.
@@ -126,8 +122,6 @@ pub enum Action {
     ReleaseAlerts(bool),
     /// Turn a part of dust on or off.
     Switch(Switch, bool),
-    /// Flow leaves out the tracks heard before, or not.
-    FlowNewOnly(bool),
     /// "Show all" search results as a list (or a grid).
     ResultsAsList(bool),
     AutoUpdate(bool),
@@ -168,7 +162,6 @@ impl Action {
                 | Action::OpenArtist(_)
                 | Action::OpenCollection(_)
                 | Action::OpenCrate(..)
-                | Action::OpenRecap { .. }
                 | Action::SearchFor(_)
         )
     }
@@ -262,7 +255,6 @@ impl App {
             Action::CrateNote(note) => self.crate_note(note),
             Action::Crate(change) => self.crates.store.change(change),
             Action::OpenCrate(entry, filter) => self.open_crate(entry, filter),
-            Action::OpenRecap { month } => self.open_recap(month),
             Action::PlayCrate => self.play_crate(),
             Action::SearchFor(query) => self.search_for(query),
             Action::SyncFolder(folder) => self.set_sync_folder(ctx, folder),
@@ -288,10 +280,6 @@ impl App {
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
             Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),
-            Action::FlowNewOnly(on) => {
-                self.prefs.update(|p| p.flow_new_only = on);
-                self.player.send(Cmd::FlowNewOnly(on));
-            }
             Action::AutoUpdate(on) => {
                 self.updates.set_auto(on);
                 self.prefs.update(|p| p.auto_update = on);

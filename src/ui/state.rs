@@ -24,10 +24,6 @@ pub enum View {
     Lyrics,
     /// Things saved to check out later.
     Crate,
-    /// What the play history adds up to.
-    Stats,
-    /// A month or year of listening, as highlights.
-    Recap(crate::ui::recap::Span),
     /// All of one kind of search result ("show all").
     Results(Box<ResultsView>),
 }
@@ -103,7 +99,7 @@ pub enum CollSource {
     /// A podcast: its episodes, newest first.
     Show(String),
     /// A list made from the play history; worked out here, not fetched.
-    History(crate::ui::stats::Smart),
+    History(crate::ui::smart::Smart),
 }
 
 /// Getting a list's tracks, made ready to run in the background.
@@ -112,7 +108,7 @@ pub type Fetch = Box<dyn FnOnce() -> crate::model::Result<Vec<Track>> + Send>;
 impl CollSource {
     /// How to get the tracks: from `client`, or (a list made from the play
     /// history) worked out now by `history`.
-    pub fn fetcher(self, client: crate::source::Shared, history: impl FnOnce(crate::ui::stats::Smart) -> Vec<Track>) -> Fetch {
+    pub fn fetcher(self, client: crate::source::Shared, history: impl FnOnce(crate::ui::smart::Smart) -> Vec<Track>) -> Fetch {
         match self {
             CollSource::History(which) => {
                 let tracks = history(which);
@@ -142,7 +138,7 @@ pub struct Coll {
 
 impl Coll {
     /// A list made from the play history.
-    pub fn history(which: crate::ui::stats::Smart) -> Self {
+    pub fn history(which: crate::ui::smart::Smart) -> Self {
         Coll {
             source: CollSource::History(which),
             kind: "FROM YOUR HISTORY",

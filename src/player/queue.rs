@@ -33,8 +33,8 @@ pub struct Queue {
     pub flow: Option<Flow>,
     /// Shuffled: the track ids in the order before shuffling, to put it back.
     unshuffled: Option<Vec<TrackId>>,
-    /// When each track was last heard, for the shuffled order and Flow's *new to
-    /// me only*; None with the play history off.
+    /// When each track was last heard, for the shuffled order; None with the play
+    /// history off.
     heard: Option<Arc<LastHeard>>,
     /// Changed since the UI last took a copy.
     dirty: bool,
@@ -136,7 +136,7 @@ impl Queue {
         self.dirty = true;
     }
 
-    /// Start endless Flow with an empty queue (filled by [`Queue::extend_flow`]).
+    /// Start endless Flow with an empty queue (filled by [`Queue::extend_unique`]).
     pub fn start_flow(&mut self, flow: Flow) {
         self.tracks.clear();
         self.index = 0;
@@ -159,19 +159,6 @@ impl Queue {
         let at = if self.tracks.is_empty() { 0 } else { self.index + 1 };
         self.tracks.splice(at..at, tracks);
         self.dirty = true;
-    }
-
-    /// A batch of Flow: like [`Queue::extend_unique`]; with `new_only`, leaving out
-    /// the tracks heard before unless that leaves none (Flow mustn't run dry over it).
-    pub fn extend_flow(&mut self, tracks: Vec<Track>, new_only: bool) -> bool {
-        let fresh: Vec<Track> = match self.heard.as_deref().filter(|_| new_only) {
-            Some(heard) => tracks.iter().filter(|t| !heard.contains_key(&t.id)).cloned().collect(),
-            None => Vec::new(),
-        };
-        if !fresh.is_empty() && self.extend_unique(fresh) {
-            return true;
-        }
-        self.extend_unique(tracks)
     }
 
     /// Append tracks not already queued (Flow batches overlap). Returns whether any were added.
@@ -335,21 +322,6 @@ mod tests {
         assert_eq!(q.current().map(number), Some(4));
         assert_eq!(q.remove(1), Removed::Current { replaced: false });
         assert_eq!(q.remove(9), Removed::Nothing);
-    }
-
-    #[test]
-    fn flow_can_leave_out_what_was_heard() {
-        let mut q = Queue::default();
-        q.start_flow(Flow { mood: None });
-        q.set_heard(Some(Arc::new([(t(3).id, 1), (t(4).id, 1)].into())));
-        assert!(q.extend_flow(vec![t(1), t(2)], true));
-        assert!(q.extend_flow(vec![t(3), t(4), t(5)], true));
-        let ids = |q: &Queue| q.tracks.iter().map(|x| x.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(&q), [t(1).id, t(2).id, t(5).id], "heard ones left out");
-        assert!(q.extend_flow(vec![t(3), t(4)], true), "all heard: kept rather than running dry");
-        assert_eq!(q.tracks.len(), 5);
-        assert!(q.extend_flow(vec![t(3), t(6)], false), "without new to me only, nothing left out");
-        assert_eq!(q.tracks.iter().map(number).collect::<Vec<_>>(), [1, 2, 5, 3, 4, 6]);
     }
 
     #[test]

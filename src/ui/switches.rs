@@ -24,21 +24,11 @@ pub enum Page {
     Explore,
     NewReleases,
     Discover,
-    Listening,
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
-        Page::Loved,
-        Page::Playlists,
-        Page::Albums,
-        Page::Artists,
-        Page::Podcasts,
-        Page::Explore,
-        Page::NewReleases,
-        Page::Discover,
-        Page::Listening,
-    ];
+    pub const ALL: [Page; 8] =
+        [Page::Loved, Page::Playlists, Page::Albums, Page::Artists, Page::Podcasts, Page::Explore, Page::NewReleases, Page::Discover];
 
     /// How it's kept in the settings file.
     pub fn key(self) -> &'static str {
@@ -51,7 +41,6 @@ impl Page {
             Page::Explore => "explore",
             Page::NewReleases => "new_releases",
             Page::Discover => "discover",
-            Page::Listening => "listening",
         }
     }
 
@@ -65,7 +54,6 @@ impl Page {
             Page::Explore => "Explore",
             Page::NewReleases => "New releases",
             Page::Discover => "Discover",
-            Page::Listening => "Listening",
         }
     }
 
@@ -79,7 +67,6 @@ impl Page {
             Page::Explore => View::Channel(Box::new(ChannelView::explore())),
             Page::NewReleases => View::Channel(Box::new(ChannelView::new_releases())),
             Page::Discover => View::Channel(Box::new(ChannelView::discover())),
-            Page::Listening => View::Stats,
         }
     }
 
@@ -99,7 +86,6 @@ impl Page {
             Page::Explore => Key::Num7,
             Page::NewReleases => Key::Num8,
             Page::Discover => Key::Num9,
-            Page::Listening => return None,
         })
     }
 }
@@ -122,7 +108,6 @@ impl App {
         match page {
             Page::Podcasts => features.podcasts,
             Page::Explore | Page::NewReleases | Page::Discover => features.explore,
-            Page::Listening => self.prefs.history_on,
             _ => true,
         }
     }
@@ -154,7 +139,6 @@ impl App {
             View::Crate => self.prefs.crate_on,
             View::Lyrics => self.prefs.lyrics,
             View::Collection(coll) if matches!(coll.source, CollSource::History(_)) => self.prefs.history_on,
-            View::Recap(_) => self.prefs.history_on,
             _ => Page::of(view).is_none_or(|page| self.page_on(page)),
         }
     }
@@ -173,7 +157,7 @@ impl App {
         match action {
             Action::Open(view) => self.view_allowed(view),
             Action::OpenCollection(coll) => self.view_allowed(&View::Collection(Box::new(coll.clone()))),
-            Action::PlaySource(CollSource::History(_), _) | Action::FlowNewOnly(_) | Action::OpenRecap { .. } => prefs.history_on,
+            Action::PlaySource(CollSource::History(_), _) => prefs.history_on,
             Action::SaveToCrate(..)
             | Action::CrateNote(_)
             | Action::Crate(_)
@@ -237,8 +221,8 @@ mod tests {
     use crate::player::Cmd;
     use crate::ui::app::testing::*;
     use crate::ui::crate_store::Thing;
+    use crate::ui::smart::Smart;
     use crate::ui::state::Coll;
-    use crate::ui::stats::Smart;
 
     fn app(settings: &str) -> TestApp {
         let mut t = TestApp::new(settings);
@@ -303,13 +287,12 @@ mod tests {
         assert!(!a.allows(&Action::Open(View::Crate)));
         assert!(!a.allows(&Action::ShowPanel(Some(SidePanel::Crate))));
         assert!(!a.allows(&Action::ShowPanel(Some(SidePanel::History))));
-        assert!(!a.allows(&Action::Open(View::Stats)), "the Listening page is made from the history");
         assert!(!a.allows(&Action::OpenCollection(Coll::history(Smart::OnRepeat))));
         assert!(!a.allows(&Action::ToggleLyrics));
         assert!(!a.allows(&Action::FindSpeakers));
         assert!(!a.allows(&Action::Open(View::Albums)));
         assert!(a.allows(&Action::Open(View::Artists)) && a.allows(&Action::ShowPanel(Some(SidePanel::Queue))));
-        assert!(!a.pages_on().contains(&Page::Albums) && !a.pages_on().contains(&Page::Listening));
+        assert!(!a.pages_on().contains(&Page::Albums));
     }
 
     #[test]
@@ -338,13 +321,12 @@ mod tests {
 
     #[test]
     fn with_the_history_off_nothing_is_recorded_or_told_to_the_player() {
-        let mut t = logged_in("history=false\nflow_new_only=true");
+        let mut t = logged_in("history=false");
         t.app.player.set_status(|s| s.played = vec![heard(1)]);
         t.app.record_plays();
         assert_eq!(t.app.plays.len(), 0, "not recorded");
-        assert_eq!(t.app.prefs.new_only(), None, "no *new to me only* to offer");
         t.app.send_heard();
-        assert!(matches!(t.sent()[..], [Cmd::Heard(None)]), "Flow plays everything, shuffle favours nothing");
+        assert!(matches!(t.sent()[..], [Cmd::Heard(None)]), "shuffle favours nothing");
 
         t.app.set_switch(&t.ctx.clone(), Switch::History, true);
         assert!(matches!(t.sent()[..], [Cmd::Heard(Some(_))]), "turned on, the player gets the history again");
@@ -373,7 +355,7 @@ mod tests {
         let all = palette(&logged_in(""), Some(1));
         let off = palette(&logged_in("crate=false\nhistory=false\nlyrics=false\nhidden_pages=albums"), Some(1));
         let on_repeat = Smart::OnRepeat.title().to_string();
-        for label in ["Crate", "Lyrics", "Show the play history", "Albums", "Listening", on_repeat.as_str()] {
+        for label in ["Crate", "Lyrics", "Show the play history", "Albums", on_repeat.as_str()] {
             assert!(all.iter().any(|l| l == label), "{label} offered with everything on");
             assert!(!off.iter().any(|l| l == label), "{label} not offered when off");
         }
@@ -404,7 +386,6 @@ mod tests {
         t.update(Action::TogglePanel);
         t.update(Action::TogglePanel);
         assert!(t.app.side_panel == Some(SidePanel::Queue), "and opens there again");
-        assert!(!t.app.allows(&Action::FlowNewOnly(true)));
         t.app.set_switch(&t.ctx.clone(), Switch::Lyrics, false);
         t.update(Action::ToggleLyrics);
         assert_ne!(t.app.browse.view, View::Lyrics);

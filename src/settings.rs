@@ -48,7 +48,6 @@ pub struct Prefs {
     /// The sidebar's playlist list is shown.
     pub sidebar_playlists: bool,
     /// Endless Flow (Radio) leaves out the tracks in the play history.
-    pub flow_new_only: bool,
     /// New releases from the artists followed and listened to go in the Crate.
     pub release_alerts: bool,
     /// The Crate is used; off hides it everywhere (what's in it is kept).
@@ -106,7 +105,6 @@ impl Prefs {
             volume: get("volume").and_then(|v| v.parse::<f32>().ok()).map_or(0.5, |v| v.clamp(0.0, 1.0)),
             auto_update: get("auto_update").map_or(AUTO_UPDATE, |v| v != "false"),
             sidebar_playlists: get("sidebar_playlists") != Some("closed"),
-            flow_new_only: get("flow_new_only") == Some("true"),
             release_alerts: get("release_alerts") != Some("false"),
             crate_on: get("crate") != Some("false"),
             history_on: get("history") != Some("false"),
@@ -142,11 +140,6 @@ impl Prefs {
         }
     }
 
-    /// Flow's *new to me only*, offered with the play history on.
-    pub fn new_only(&self) -> Option<bool> {
-        self.history_on.then_some(self.flow_new_only)
-    }
-
     /// Note that tracks were just added to `playlist`.
     pub fn used_playlist(&mut self, playlist: PlaylistId) {
         self.update(|p| {
@@ -157,7 +150,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 23] {
+    fn values(&self) -> [(&'static str, String); 22] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -170,7 +163,6 @@ impl Prefs {
             ("volume", format!("{:.3}", self.volume)),
             ("auto_update", flag(self.auto_update)),
             ("sidebar_playlists", if self.sidebar_playlists { "open" } else { "closed" }.into()),
-            ("flow_new_only", flag(self.flow_new_only)),
             ("release_alerts", flag(self.release_alerts)),
             ("crate", flag(self.crate_on)),
             ("history", flag(self.history_on)),
@@ -214,7 +206,7 @@ mod tests {
     use super::*;
 
     /// A file as dust writes it.
-    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ndevice=Air-3f2a\nflow_new_only=true\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
+    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ndevice=Air-3f2a\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
                          notify_tracks=true\noutput=Kitchen\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
                          sync_folder=/Users/me/Dropbox\ntheme=dark\nvolume=0.250\n";
@@ -225,7 +217,7 @@ mod tests {
         assert_eq!(p.source, crate::subsonic::ID);
         assert_eq!(p.quality, Quality::Flac);
         assert_eq!(p.theme, Appearance::Dark);
-        assert!(!p.report_listens && p.shuffle && !p.auto_update && !p.sidebar_playlists && p.flow_new_only && !p.release_alerts);
+        assert!(!p.report_listens && p.shuffle && !p.auto_update && !p.sidebar_playlists && !p.release_alerts);
         assert!(!p.crate_on && !p.history_on && !p.lyrics && !p.airplay && !p.genres && p.notify_tracks && p.results_list);
         assert_eq!(p.hidden_pages, ["podcasts", "explore"]);
         assert_eq!(p.repeat, Repeat::All);
@@ -251,9 +243,7 @@ mod tests {
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
-        assert!(
-            p.report_listens && !p.shuffle && p.auto_update == AUTO_UPDATE && p.sidebar_playlists && !p.flow_new_only && p.release_alerts
-        );
+        assert!(p.report_listens && !p.shuffle && p.auto_update == AUTO_UPDATE && p.sidebar_playlists && p.release_alerts);
         assert_eq!(p.repeat, Repeat::Off);
         assert_eq!(p.output, None);
         assert_eq!(p.volume, 1.0);

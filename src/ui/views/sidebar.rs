@@ -51,7 +51,7 @@ impl App {
                 acts.push(Action::Open(view));
             }
         };
-        for page in pages.iter().copied().filter(|p| *p != Page::Listening) {
+        for page in pages {
             item(ui, page, acts);
         }
         // The Crate, with how many in it are new.
@@ -61,9 +61,6 @@ impl App {
             if widgets::sidebar_item(ui, "Crate", count.as_deref(), self.browse.view == View::Crate).clicked() {
                 acts.push(Action::OpenCrate(None, None));
             }
-        }
-        if pages.contains(&Page::Listening) {
-            item(ui, Page::Listening, acts);
         }
         ui.spacing_mut().item_spacing.y = 6.0;
         // "PLAYLISTS / n ›" folds the list away or brings it back; + makes a new,

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- *new to me only* is gone from the Flow panel: Deezer already keeps Flow away from
+  what you've played a lot, on every device, while dust knew only what was played
+  in dust
+- The *Listening* page and the monthly and yearly *Recap* are gone: Last.fm and
+  ListenBrainz already tell what you listen to, from every app. The lists made from
+  your history (*On repeat*, *Found lately*, …) moved to the top of the *history* tab,
+  and are still in `⌘K`
+
 ## 0.38.0 (2026-11-30)
 
 - Search results: *show all* next to artists, albums, playlists and podcasts opens all

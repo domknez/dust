@@ -155,8 +155,6 @@ impl App {
             | View::Channel(_)
             | View::Lyrics
             | View::Crate
-            | View::Stats
-            | View::Recap(_)
             | View::Results(_) => Header::default(),
         }
     }
