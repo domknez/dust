@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.39.1 (2026-12-01)
+
 - The lists made from your history (*On repeat*, *Found lately*, *Not heard in a
   while*, *Never skipped*) are gone too
 
