@@ -17,10 +17,18 @@ pub fn crossfade(new: &mut [i16], old: &[i16], done: usize, total: usize) {
         let (fade_in, fade_out) = gains(done + i, total);
         for (ch, sample) in frame.iter_mut().enumerate() {
             let old = old.get(i * 2 + ch).copied().map_or(0.0, f32::from);
-            let x = f32::from(*sample) * fade_in + old * fade_out;
-            *sample = x.round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+            *sample = limit(f32::from(*sample) * fade_in + old * fade_out);
         }
     }
+}
+
+/// Two loud tracks alike can add up past full scale mid-fade (equal power is
+/// +3 dB on the same sound): round off the top instead of clipping it.
+fn limit(x: f32) -> i16 {
+    const KNEE: f32 = 24_000.0;
+    let headroom = f32::from(i16::MAX) - KNEE;
+    let y = if x.abs() <= KNEE { x } else { x.signum() * (KNEE + headroom * ((x.abs() - KNEE) / headroom).tanh()) };
+    y.round() as i16
 }
 
 /// The incoming and outgoing tracks' gains `at` frames into a fade of `total`.
@@ -47,5 +55,9 @@ mod tests {
         let half = std::f32::consts::FRAC_1_SQRT_2;
         assert_eq!(new[0], (1000.0 * half + 2000.0 * half).round() as i16);
         assert_eq!(new[4], (1000.0 * gains(52, 100).0).round() as i16, "past the old track's end, the new alone");
+
+        let mut loud = vec![30_000; 2];
+        crossfade(&mut loud, &[30_000; 2], 50, 100);
+        assert!(loud[0] > 30_000 && loud[0] < i16::MAX, "rounded off below full scale: {}", loud[0]);
     }
 }

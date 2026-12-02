@@ -90,8 +90,9 @@ impl State {
 /// The equalizer over interleaved stereo; flat (and skipped) until given gains.
 #[derive(Debug, Default)]
 pub struct Equalizer {
-    /// The bands that aren't flat, with each channel's memory.
-    bands: Vec<(Coeffs, [State; 2])>,
+    /// The bands that aren't flat (with which band each is), with each channel's
+    /// memory.
+    bands: Vec<(Coeffs, usize, [State; 2])>,
     /// The level before the bands: down by the biggest boost.
     preamp: f64,
 }
@@ -103,11 +104,17 @@ impl Equalizer {
             4 => Shape::HighShelf,
             _ => Shape::Peak,
         };
+        // A band that stays keeps its memory: changing a gain while music plays
+        // doesn't click.
+        let mut before: Vec<(usize, [State; 2])> = self.bands.iter().map(|(_, i, states)| (*i, *states)).collect();
         self.bands = gains
             .iter()
             .enumerate()
             .filter(|&(_, &db)| db.abs() >= 0.05)
-            .map(|(i, &db)| (Coeffs::new(shape(i), BANDS[i], db.clamp(-RANGE, RANGE)), [State::default(); 2]))
+            .map(|(i, &db)| {
+                let states = before.iter().position(|(b, _)| *b == i).map_or([State::default(); 2], |k| before.swap_remove(k).1);
+                (Coeffs::new(shape(i), BANDS[i], db.clamp(-RANGE, RANGE)), i, states)
+            })
             .collect();
         let boost = gains.iter().fold(0.0f32, |m, &g| m.max(g.min(RANGE)));
         self.preamp = 10f64.powf(-f64::from(boost) / 20.0);
@@ -120,7 +127,7 @@ impl Equalizer {
 
     /// Forget the audio heard so far (after a seek or a new track that cuts in).
     pub fn reset(&mut self) {
-        for (_, states) in &mut self.bands {
+        for (_, _, states) in &mut self.bands {
             *states = [State::default(); 2];
         }
     }
@@ -132,7 +139,7 @@ impl Equalizer {
         for frame in samples.chunks_exact_mut(2) {
             for (ch, sample) in frame.iter_mut().enumerate() {
                 let mut x = f64::from(*sample) * self.preamp;
-                for (c, states) in &mut self.bands {
+                for (c, _, states) in &mut self.bands {
                     x = states[ch].run(c, x);
                 }
                 *sample = x.round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;

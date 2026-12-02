@@ -295,10 +295,7 @@ impl Engine {
             Cmd::Crossfade(secs) => self.crossfade = f64::from(secs.max(0.0)),
             Cmd::Eq(Some(gains)) => self.eq.set(gains),
             Cmd::Eq(None) => self.eq.clear(),
-            Cmd::Speed(speed) => {
-                self.podcast_speed = f64::from(speed.clamp(0.5, 3.0));
-                self.fit_stretcher();
-            }
+            Cmd::Speed(speed) => self.set_speed(f64::from(speed.clamp(0.5, 3.0))),
 
             Cmd::Enqueue(tracks) => self.queue.enqueue(tracks),
             Cmd::PlayNext(tracks) => self.queue.play_next(tracks),
@@ -923,6 +920,12 @@ impl Engine {
         }
         let Some(stream) = self.stream.as_mut() else { return };
         if stream.finished() {
+            // What the stretcher still holds is the episode's last moments.
+            if let Some(s) = self.stretcher.as_mut().filter(|s| s.held() > 0) {
+                s.finish(&mut self.pending);
+                self.eq.process(&mut self.pending);
+                return;
+            }
             self.end_of_stream();
             return;
         }
@@ -1059,6 +1062,22 @@ impl Engine {
             return at;
         }
         self.episode_starts.get(&track.id).copied().unwrap_or(0.0)
+    }
+
+    /// Play episodes at `speed` from now on. An episode playing goes on from what's
+    /// heard now: the output's queue, made at the old speed, is let go so the
+    /// position stays right.
+    fn set_speed(&mut self, speed: f64) {
+        if speed == self.podcast_speed {
+            return;
+        }
+        // Where it is, worked out at the speed what's queued was made at.
+        let at = self.position();
+        self.podcast_speed = speed;
+        self.fit_stretcher();
+        if self.stream.is_some() && self.handoff.is_none() && self.queue.current().is_some_and(Track::is_episode) {
+            self.reposition(at);
+        }
     }
 
     /// How fast `track` plays.
@@ -2461,5 +2480,34 @@ mod tests {
         assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(300.0));
         e.handle(Cmd::Next);
         assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(0.0), "music starts at its start");
+    }
+
+    #[test]
+    fn a_new_speed_carries_on_from_what_is_heard() {
+        struct Holding;
+        impl Sink for Holding {
+            fn write(&mut self, samples: &[i16]) -> usize {
+                samples.len()
+            }
+            fn pending_frames(&self) -> usize {
+                RATE as usize
+            }
+            fn latency_frames(&self) -> usize {
+                0
+            }
+            fn pause(&mut self) {}
+            fn resume(&mut self) {}
+            fn flush(&mut self) {}
+            fn set_volume(&mut self, _: f32) {}
+        }
+        let (_tx, rx) = channel();
+        let mut e = with_outputs(rx, Arc::new(Mutex::new(Status::default())), 0.5, Box::new(|_, _| Ok(Box::new(Holding) as _)));
+        e.library = Some(Arc::new(FakeLibrary::default()));
+        e.handle(Cmd::Speed(2.0));
+        e.handle(Cmd::Play(vec![episode(1, 600)], 0));
+        e.stream.as_mut().unwrap().set_written(30.0);
+        e.handle(Cmd::Speed(1.0));
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(28.0), "from 28 s, heard at 2×");
+        assert!(e.stretcher.is_none());
     }
 }

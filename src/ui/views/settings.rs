@@ -184,7 +184,10 @@ impl App {
         let shown = if secs == 0 { "Off".to_string() } else { format!("{secs} s") };
         let mut value = f32::from(secs) / f32::from(MAX_CROSSFADE);
         if slider_row(ui, "Length", &shown, &mut value).changed() {
-            acts.push(Action::Crossfade((value * f32::from(MAX_CROSSFADE)).round() as u8));
+            let picked = (value * f32::from(MAX_CROSSFADE)).round() as u8;
+            if picked != secs {
+                acts.push(Action::Crossfade(picked));
+            }
         }
         note(ui, "Each track blends into the next. Not between tracks of the same album: those play gapless, as recorded.");
         ui.add_space(14.0);
@@ -212,7 +215,10 @@ impl App {
             if slider_row(ui, &label, &shown, &mut value).changed() {
                 let mut changed = gains;
                 changed[i] = (value * 2.0 * RANGE - RANGE).round();
-                acts.push(Action::EqGains(changed));
+                // A drag moves a pixel at a time; the band moves a dB at a time.
+                if changed != gains {
+                    acts.push(Action::EqGains(changed));
+                }
             }
         }
         note(ui, "Moving a band turns the equalizer on.");

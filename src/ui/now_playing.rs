@@ -58,7 +58,8 @@ impl NowPlaying {
             return;
         }
         let expected = match self.state {
-            State::Playing => self.position + self.at.elapsed().as_secs_f64(),
+            // An episode at 1.5× moves 1.5 s a second.
+            State::Playing => self.position + self.at.elapsed().as_secs_f64() * f64::from(st.speed.max(0.1)),
             _ => self.position,
         };
         if st.state != self.state || (st.position - expected).abs() > DRIFT {

@@ -56,6 +56,21 @@ impl Stretcher {
         *self = Stretcher::new(self.speed);
     }
 
+    /// The input has ended: put out what's held (the last frame's tail blending
+    /// into the rest, as it is), and start afresh.
+    pub fn finish(&mut self, out: &mut Vec<i16>) {
+        let from = ((self.next as usize).max(self.start) - self.start) * 2;
+        let rest = self.input.get(from..).unwrap_or_default();
+        for i in 0..HOP {
+            for ch in 0..2 {
+                let raw = rest.get(i * 2 + ch).map_or(0.0, |x| x * self.window[i]);
+                out.push((self.tail[i * 2 + ch] + raw).round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16);
+            }
+        }
+        out.extend(rest.iter().skip(HOP * 2).map(|&x| x as i16));
+        self.reset();
+    }
+
     /// Take in `samples` and replace them with what's ready to play.
     pub fn process(&mut self, samples: &mut Vec<i16>) {
         self.input.extend(samples.iter().map(|&s| f32::from(s)));
@@ -173,8 +188,10 @@ mod tests {
         let out = packet.len() / 2;
         assert!(s.held() > 0 && s.held() < FRAME * 3, "{}", s.held());
         assert!(((frames - s.held()) as f64 / 1.5 - out as f64).abs() < 2.0, "what came out stands for what went in less what's held");
-        s.reset();
-        assert_eq!(s.held(), 0);
+        let mut rest = Vec::new();
+        s.finish(&mut rest);
+        assert!(rest.len() / 2 >= HOP, "the end comes out");
+        assert_eq!(s.held(), 0, "and nothing is held after");
         assert_eq!(s.speed(), 1.5);
     }
 }
