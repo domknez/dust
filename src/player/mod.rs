@@ -8,8 +8,10 @@
 //! - [`listens`]: listen tracking and reporting to the source
 //! - [`preload`]: opening the next track ahead, off the player thread
 //! - [`awake`]: keeping the OS from throttling dust while it plays
+//! - [`dsp`]: the equalizer, crossfades and podcast speed
 
 pub mod awake;
+pub mod dsp;
 mod engine;
 pub mod library;
 mod listens;
@@ -103,6 +105,13 @@ pub enum Cmd {
     Repeat(Repeat),
     /// Set or cancel the sleep timer.
     Sleep(Option<Sleep>),
+    /// Blend each track's last this many seconds into the next one's start; 0 cuts
+    /// straight over (tracks of the same album always do, so they play gapless).
+    Crossfade(f32),
+    /// The equalizer's band gains (dB, see [`dsp::eq::BANDS`]); None turns it off.
+    Eq(Option<dsp::eq::Gains>),
+    /// How fast podcast episodes play (1 is as recorded); music always plays at 1.
+    Speed(f32),
 
     /// Append to the end of the queue.
     Enqueue(Vec<Track>),
@@ -183,6 +192,8 @@ pub struct Status {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub sleep: Option<Sleep>,
+    /// How fast what's playing plays: the podcast speed for an episode, else 1.
+    pub speed: f32,
     /// The endless Flow being played, if any.
     pub flow: Option<Flow>,
     pub output: String,
@@ -204,7 +215,7 @@ pub struct PlayerHandle {
 impl PlayerHandle {
     pub fn spawn(ctx: egui::Context, volume: f32) -> Self {
         let (tx, rx) = mpsc::channel();
-        let status = Arc::new(Mutex::new(Status { output: Output::Local.name().into(), volume, ..Default::default() }));
+        let status = Arc::new(Mutex::new(Status { output: Output::Local.name().into(), volume, speed: 1.0, ..Default::default() }));
         let shared = status.clone();
         // The audio device handle isn't Send, so the engine is built on its own thread.
         std::thread::Builder::new()

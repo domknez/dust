@@ -1,5 +1,6 @@
 //! Player bar, one row: now playing on the left; transport, times and progress in
-//! the middle; lyrics, queue, the ⋯ menu, output and volume on the right.
+//! the middle; lyrics, queue, podcast speed (for an episode), the ⋯ menu, output
+//! and volume on the right.
 
 use crate::model::{Likeable, Track, TrackId};
 use crate::player::{Cmd, Repeat, State, Status};
@@ -21,6 +22,8 @@ const RIGHT_MAX: f32 = 340.0;
 const VOLUME_WIDTH: f32 = 64.0;
 /// Shuffle, previous, play/pause, next and repeat.
 const TRANSPORT_WIDTH: f32 = 204.0;
+/// The podcast speed menu.
+const SPEED_MENU_WIDTH: f32 = 120.0;
 /// Room for "12:34" on each side of the progress bar.
 const TIME_WIDTH: f32 = 40.0;
 /// Progress refresh while playing.
@@ -46,6 +49,9 @@ impl App {
             }
             // ⋯ (sleep timer, mini player), with the timer's countdown in front of it.
             self.more_button(ui, st, acts);
+            if st.track.as_ref().is_some_and(Track::is_episode) {
+                self.speed_button(ui, acts);
+            }
             if toggle_button(ui, Icon::Queue, self.side_panel.is_some()).on_hover_text("Queue and history").clicked() {
                 acts.push(Action::TogglePanel);
             }
@@ -56,6 +62,30 @@ impl App {
         if st.state == State::Playing {
             ui.ctx().request_repaint_after(TICK);
         }
+    }
+
+    /// "1.5×": how fast episodes play; a click picks another speed.
+    fn speed_button(&self, ui: &mut Ui, acts: &mut Actions) {
+        let p = colors();
+        let speed = self.prefs.podcast_speed;
+        let label = speed_label(speed);
+        let color = if speed == 1.0 { p.dim } else { p.accent };
+        let width = ui.painter().layout_no_wrap(label.clone(), ty::META.font(), color).size().x;
+        let (rect, resp) = ui.allocate_exact_size(vec2(width + 16.0, 30.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, egui::CornerRadius::same(radius::ROW), p.hover);
+        }
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, &label, ty::META.font(), color);
+        let resp = resp.on_hover_text("Podcast speed").on_hover_cursor(egui::CursorIcon::PointingHand);
+        egui::Popup::menu(&resp).width(SPEED_MENU_WIDTH).frame(widgets::popover_frame(ui.ctx())).show(|ui| {
+            ui.set_width(SPEED_MENU_WIDTH);
+            for choice in crate::settings::PODCAST_SPEEDS {
+                if widgets::menu_row(ui, None, &speed_label(choice), None, choice == speed, p.text).clicked() {
+                    acts.push(Action::PodcastSpeed(choice));
+                    ui.close();
+                }
+            }
+        });
     }
 
     /// The track playing: cover, title, artists, the heart and + (add to a playlist);
@@ -342,6 +372,11 @@ fn wave_seed(id: &TrackId) -> u64 {
         let hash = id.as_str().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
         hash.max(1)
     })
+}
+
+/// "1.5×", "1×".
+pub fn speed_label(speed: f32) -> String {
+    format!("{speed}×")
 }
 
 #[cfg(test)]

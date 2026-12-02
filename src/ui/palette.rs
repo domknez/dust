@@ -158,6 +158,14 @@ impl App {
         if st.sleep.is_some() {
             all.push(Command::new("Player", "Sleep timer off", || vec![Action::Sleep(None)]));
         }
+        let eq = self.prefs.eq_on;
+        all.push(Command::new("Player", if eq { "Equalizer off" } else { "Equalizer on" }, move || vec![Action::Eq(!eq)]));
+        if st.track.as_ref().is_some_and(crate::model::Track::is_episode) {
+            for speed in crate::settings::PODCAST_SPEEDS {
+                let label = format!("Podcast speed {}", super::views::speed_label(speed));
+                all.push(Command::new("Player", label, move || vec![Action::PodcastSpeed(speed)]));
+            }
+        }
 
         // Flow (Radio) and its moods and genres.
         let endless = if features.flow { "Flow" } else { "Radio" };

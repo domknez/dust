@@ -44,10 +44,16 @@ pub struct Prefs {
     /// AirPlay speaker (by name) to play on; None for this computer.
     pub output: Option<String>,
     pub volume: f32,
+    /// Seconds each track blends into the next; 0 for none.
+    pub crossfade: u8,
+    /// The equalizer is on, with these band gains (dB).
+    pub eq_on: bool,
+    pub eq: crate::player::dsp::eq::Gains,
+    /// How fast podcast episodes play (one of [`PODCAST_SPEEDS`]).
+    pub podcast_speed: f32,
     pub auto_update: bool,
     /// The sidebar's playlist list is shown.
     pub sidebar_playlists: bool,
-    /// Endless Flow (Radio) leaves out the tracks in the play history.
     /// New releases from the artists followed and listened to go in the Crate.
     pub release_alerts: bool,
     /// The Crate is used; off hides it everywhere (what's in it is kept).
@@ -103,6 +109,10 @@ impl Prefs {
             repeat: get("repeat").map_or(Repeat::Off, Repeat::from_key),
             output: get("output").filter(|o| !o.is_empty()).map(str::to_string),
             volume: get("volume").and_then(|v| v.parse::<f32>().ok()).map_or(0.5, |v| v.clamp(0.0, 1.0)),
+            crossfade: get("crossfade").and_then(|v| v.parse::<u8>().ok()).map_or(0, |v| v.min(MAX_CROSSFADE)),
+            eq_on: get("eq_on") == Some("true"),
+            eq: get("eq").and_then(parse_gains).unwrap_or_default(),
+            podcast_speed: get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| PODCAST_SPEEDS.contains(v)).unwrap_or(1.0),
             auto_update: get("auto_update").map_or(AUTO_UPDATE, |v| v != "false"),
             sidebar_playlists: get("sidebar_playlists") != Some("closed"),
             release_alerts: get("release_alerts") != Some("false"),
@@ -150,7 +160,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 22] {
+    fn values(&self) -> [(&'static str, String); 26] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -161,6 +171,10 @@ impl Prefs {
             ("repeat", self.repeat.key().into()),
             ("output", self.output.clone().unwrap_or_default()),
             ("volume", format!("{:.3}", self.volume)),
+            ("crossfade", self.crossfade.to_string()),
+            ("eq_on", flag(self.eq_on)),
+            ("eq", self.eq.iter().map(|g| format!("{g}")).collect::<Vec<_>>().join(",")),
+            ("podcast_speed", format!("{}", self.podcast_speed)),
             ("auto_update", flag(self.auto_update)),
             ("sidebar_playlists", if self.sidebar_playlists { "open" } else { "closed" }.into()),
             ("release_alerts", flag(self.release_alerts)),
@@ -177,6 +191,18 @@ impl Prefs {
             ("device", self.device.clone()),
         ]
     }
+}
+
+/// The longest crossfade, seconds.
+pub const MAX_CROSSFADE: u8 = 12;
+/// The speeds podcasts can play at.
+pub const PODCAST_SPEEDS: [f32; 6] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// Band gains as saved: "0,3,0,-2,1".
+fn parse_gains(text: &str) -> Option<crate::player::dsp::eq::Gains> {
+    let range = crate::player::dsp::eq::RANGE;
+    let gains: Vec<f32> = text.split(',').map(|g| g.trim().parse::<f32>().ok().map(|g| g.clamp(-range, range))).collect::<Option<_>>()?;
+    gains.try_into().ok()
 }
 
 /// Playlists remembered as used last (a few, so some survive a switch of source).
@@ -206,8 +232,8 @@ mod tests {
     use super::*;
 
     /// A file as dust writes it.
-    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ndevice=Air-3f2a\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
-                         notify_tracks=true\noutput=Kitchen\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nrepeat=all\n\
+    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
+                         notify_tracks=true\noutput=Kitchen\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
                          sync_folder=/Users/me/Dropbox\ntheme=dark\nvolume=0.250\n";
 
@@ -223,6 +249,7 @@ mod tests {
         assert_eq!(p.repeat, Repeat::All);
         assert_eq!(p.output.as_deref(), Some("Kitchen"));
         assert_eq!(p.volume, 0.25);
+        assert_eq!((p.crossfade, p.eq_on, p.eq, p.podcast_speed), (6, true, [4.0, 0.0, -1.5, 0.0, 2.0], 1.5));
         assert_eq!(p.recent_playlists, [PlaylistId::new("12"), PlaylistId::new("ab-3")]);
         assert_eq!((p.sync_folder.as_deref(), p.device.as_str()), (Some(Path::new("/Users/me/Dropbox")), "Air-3f2a"));
     }
@@ -239,7 +266,7 @@ mod tests {
 
     #[test]
     fn missing_or_odd_values_get_defaults() {
-        let p = Prefs::parse("quality=ogg\nvolume=7\noutput=\nsomething else\n");
+        let p = Prefs::parse("quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nsomething else\n");
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
@@ -250,6 +277,9 @@ mod tests {
         assert!(p.recent_playlists.is_empty());
         assert!(!p.notify_tracks, "no notifications until asked for");
         assert!(!p.results_list, "results as a grid at first");
+        assert_eq!(p.crossfade, MAX_CROSSFADE);
+        assert!(!p.eq_on && p.eq == [0.0; 5], "no equalizer until asked for, and a broken one is flat");
+        assert_eq!(p.podcast_speed, 1.0);
         assert!(p.sync_folder.is_none() && p.device.is_empty());
         assert!(
             p.crate_on && p.history_on && p.lyrics && p.airplay && p.genres && p.hidden_pages.is_empty(),

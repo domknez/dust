@@ -223,6 +223,9 @@ impl App {
     pub(super) fn with(ctx: &egui::Context, prefs: Prefs, player: PlayerHandle, jobs: Jobs, queues: QueueFiles) -> Self {
         player.send(Cmd::Shuffle(prefs.shuffle));
         player.send(Cmd::Repeat(prefs.repeat));
+        player.send(Cmd::Crossfade(f32::from(prefs.crossfade)));
+        player.send(Cmd::Eq(prefs.eq_on.then_some(prefs.eq)));
+        player.send(Cmd::Speed(prefs.podcast_speed));
         let sync_dir = prefs.sync_folder.as_ref().filter(|_| !prefs.device.is_empty()).map(|f| SyncDir::new(f, &prefs.device));
         let plays = Plays::load(Log::new("history", queues.dir(), sync_dir.as_ref()));
         let store = Crate::load(Log::new("crate", queues.dir(), sync_dir.as_ref()));
@@ -502,6 +505,31 @@ impl App {
     pub(super) fn set_quality(&mut self, quality: Quality) {
         self.player.send(Cmd::Quality(quality));
         self.prefs.update(|p| p.quality = quality);
+    }
+
+    pub(super) fn set_crossfade(&mut self, secs: u8) {
+        let secs = secs.min(crate::settings::MAX_CROSSFADE);
+        self.player.send(Cmd::Crossfade(f32::from(secs)));
+        self.prefs.update(|p| p.crossfade = secs);
+    }
+
+    /// Turn the equalizer on or off, and/or set its bands (setting them turns it on).
+    pub(super) fn set_eq(&mut self, on: Option<bool>, gains: Option<crate::player::dsp::eq::Gains>) {
+        self.prefs.update(|p| {
+            if let Some(gains) = gains {
+                p.eq = gains;
+                p.eq_on = true;
+            }
+            if let Some(on) = on {
+                p.eq_on = on;
+            }
+        });
+        self.player.send(Cmd::Eq(self.prefs.eq_on.then_some(self.prefs.eq)));
+    }
+
+    pub(super) fn set_podcast_speed(&mut self, speed: f32) {
+        self.player.send(Cmd::Speed(speed));
+        self.prefs.update(|p| p.podcast_speed = speed);
     }
 
     pub(super) fn set_appearance(&mut self, appearance: Appearance) {
@@ -1113,9 +1141,42 @@ mod tests {
     }
 
     #[test]
+    fn sound_settings_reach_the_player_and_are_kept() {
+        let mut t = TestApp::new("");
+        t.sent();
+        t.update(Action::Crossfade(40));
+        t.update(Action::EqGains([2.0, 0.0, 0.0, 0.0, -3.0]));
+        t.update(Action::Eq(false));
+        t.update(Action::PodcastSpeed(1.25));
+        let sent = t.sent();
+        assert!(
+            matches!(
+                sent[..],
+                [Cmd::Crossfade(12.0), Cmd::Eq(Some([2.0, 0.0, 0.0, 0.0, -3.0])), Cmd::Eq(None), Cmd::Speed(1.25)]
+            ),
+            "the longest crossfade; moving a band turns the equalizer on"
+        );
+        let p = &t.app.prefs;
+        assert_eq!((p.crossfade, p.eq_on, p.eq[4], p.podcast_speed), (12, false, -3.0, 1.25));
+    }
+
+    #[test]
     fn the_app_starts_with_nothing_running() {
-        let t = TestApp::new("shuffle=true\nrepeat=all\n");
-        assert!(matches!(t.sent()[..], [Cmd::Shuffle(true), Cmd::Repeat(Repeat::All)]), "the player gets the saved modes");
+        let t = TestApp::new("shuffle=true\nrepeat=all\ncrossfade=5\neq_on=true\neq=3,0,0,0,0\npodcast_speed=1.5\n");
+        let sent = t.sent();
+        assert!(
+            matches!(
+                sent[..],
+                [
+                    Cmd::Shuffle(true),
+                    Cmd::Repeat(Repeat::All),
+                    Cmd::Crossfade(5.0),
+                    Cmd::Eq(Some([3.0, 0.0, 0.0, 0.0, 0.0])),
+                    Cmd::Speed(1.5)
+                ]
+            ),
+            "the player gets the saved modes"
+        );
         assert_eq!(t.jobs.waiting(), 0);
         assert!(t.app.client.is_none() && t.app.discovery.is_none() && t.app.now_playing.is_none());
         assert!(t.queues().load(deezer::ID.queue_file).is_none());

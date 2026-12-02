@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Click a genre tag on an artist's page to search for that genre
+- Crossfade: Settings → *Sound* blends each track into the next over up to 12
+  seconds; tracks of the same album still play gapless
+- Equalizer: five bands with presets, in Settings → *Sound* and `⌘K`
+- Podcast speed: 0.75× to 2× at the same pitch, from the player bar while an episode
+  plays (and `⌘K`)
 
 ## 0.39.1 (2026-12-01)
 

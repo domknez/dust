@@ -26,6 +26,7 @@ mod sync_settings;
 pub use crate_view::{Crates, Filter};
 pub use lyrics::LyricsState;
 pub use play_history::HistoryView;
+pub use player_bar::speed_label;
 pub use settings::{Section, reveal_log};
 pub use sleep_timer::SleepChoice;
 pub use sync_settings::Export;

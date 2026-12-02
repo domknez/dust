@@ -114,6 +114,14 @@ pub enum Action {
 
     // Settings
     Quality(Quality),
+    /// Seconds each track blends into the next; 0 for none.
+    Crossfade(u8),
+    /// Turn the equalizer on or off.
+    Eq(bool),
+    /// The equalizer's band gains (dB).
+    EqGains(crate::player::dsp::eq::Gains),
+    /// How fast podcast episodes play.
+    PodcastSpeed(f32),
     Appearance(Appearance),
     ToggleReportListens,
     /// Notifications of new tracks while dust is in the background.
@@ -275,6 +283,10 @@ impl App {
             Action::OpenPalette => self.palette = Some(self.new_palette()),
             Action::ToggleSidebarPlaylists => self.prefs.update(|p| p.sidebar_playlists = !p.sidebar_playlists),
             Action::Quality(quality) => self.set_quality(quality),
+            Action::Crossfade(secs) => self.set_crossfade(secs),
+            Action::Eq(on) => self.set_eq(Some(on), None),
+            Action::EqGains(gains) => self.set_eq(None, Some(gains)),
+            Action::PodcastSpeed(speed) => self.set_podcast_speed(speed),
             Action::Appearance(appearance) => self.set_appearance(appearance),
             Action::ToggleReportListens => self.toggle_report_listens(),
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),

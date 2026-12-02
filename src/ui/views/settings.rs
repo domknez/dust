@@ -1,8 +1,10 @@
-//! The Settings window: a list of sections on the left (General, Playback,
+//! The Settings window: a list of sections on the left (General, Playback, Sound,
 //! Features, Sidebar, Crate and history, Updates, Troubleshooting), the section's
 //! settings on the right. Opens from the account menu or with ⌘, (Ctrl+, elsewhere).
 
 use crate::model::Quality;
+use crate::player::dsp::eq::{BANDS, Gains, RANGE};
+use crate::settings::MAX_CROSSFADE;
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::notify;
@@ -10,12 +12,20 @@ use crate::ui::style::icons::Icon;
 use crate::ui::style::{Appearance, colors, typography as ty};
 use crate::ui::switches::{Page, Switch};
 use crate::ui::widgets;
-use eframe::egui::{self, RichText, Ui, vec2};
+use eframe::egui::{self, RichText, Sense, Ui, pos2, vec2};
 
 const WIDTH: f32 = 640.0;
 /// The list of sections.
 const NAV_WIDTH: f32 = 168.0;
 const HEIGHT: f32 = 460.0;
+/// The equalizer's presets.
+const PRESETS: [(&str, Gains); 5] = [
+    ("Flat", [0.0; 5]),
+    ("Bass", [6.0, 3.0, 0.0, 0.0, 0.0]),
+    ("Treble", [0.0, 0.0, 0.0, 3.0, 6.0]),
+    ("Vocal", [-2.0, -1.0, 3.0, 3.0, 0.0]),
+    ("Loudness", [5.0, 1.0, -1.0, 1.0, 4.0]),
+];
 
 /// A part of Settings, in the list on the left.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -23,6 +33,7 @@ pub enum Section {
     #[default]
     General,
     Playback,
+    Sound,
     Features,
     Sidebar,
     Sync,
@@ -31,9 +42,10 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 7] = [
+    const ALL: [Section; 8] = [
         Section::General,
         Section::Playback,
+        Section::Sound,
         Section::Features,
         Section::Sidebar,
         Section::Sync,
@@ -45,6 +57,7 @@ impl Section {
         match self {
             Section::General => "General",
             Section::Playback => "Playback",
+            Section::Sound => "Sound",
             Section::Features => "Features",
             Section::Sidebar => "Sidebar",
             Section::Sync => "Crate and history",
@@ -118,6 +131,7 @@ impl App {
         match self.settings_section {
             Section::General => self.appearance_picker(ui, acts),
             Section::Playback => self.playback_settings(ui, acts),
+            Section::Sound => self.sound_settings(ui, acts),
             Section::Features => self.feature_switches(ui, acts),
             Section::Sidebar => self.sidebar_switches(ui, acts),
             Section::Sync => self.sync_settings(ui, acts),
@@ -161,6 +175,47 @@ impl App {
                 acts.push(Action::ToggleNotifyTracks);
             }
         }
+    }
+
+    /// The crossfade and the equalizer.
+    fn sound_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        widgets::caption(ui, "CROSSFADE");
+        let secs = self.prefs.crossfade;
+        let shown = if secs == 0 { "Off".to_string() } else { format!("{secs} s") };
+        let mut value = f32::from(secs) / f32::from(MAX_CROSSFADE);
+        if slider_row(ui, "Length", &shown, &mut value).changed() {
+            acts.push(Action::Crossfade((value * f32::from(MAX_CROSSFADE)).round() as u8));
+        }
+        note(ui, "Each track blends into the next. Not between tracks of the same album: those play gapless, as recorded.");
+        ui.add_space(14.0);
+
+        widgets::caption(ui, "EQUALIZER");
+        let (on, gains) = (self.prefs.eq_on, self.prefs.eq);
+        if widgets::switch_row(ui, "Equalizer", Some("For music and podcasts, on this computer and on speakers"), on, true).clicked() {
+            acts.push(Action::Eq(!on));
+        }
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for (name, preset) in PRESETS {
+                if widgets::pill(ui, name, None, on && gains == preset).clicked() {
+                    acts.push(Action::EqGains(preset));
+                }
+            }
+        });
+        ui.add_space(6.0);
+        for (i, freq) in BANDS.into_iter().enumerate() {
+            let label = if freq >= 1000.0 { format!("{} kHz", freq / 1000.0) } else { format!("{freq} Hz") };
+            let db = gains[i];
+            let shown = if db > 0.0 { format!("+{db} dB") } else { format!("{db} dB") };
+            let mut value = (db + RANGE) / (2.0 * RANGE);
+            if slider_row(ui, &label, &shown, &mut value).changed() {
+                let mut changed = gains;
+                changed[i] = (value * 2.0 * RANGE - RANGE).round();
+                acts.push(Action::EqGains(changed));
+            }
+        }
+        note(ui, "Moving a band turns the equalizer on.");
     }
 
     /// The parts of dust that can be turned off.
@@ -232,6 +287,29 @@ impl App {
             }
         }
     }
+}
+
+/// A setting as a slider: its name on the left, its value on the right.
+fn slider_row(ui: &mut Ui, label: &str, value_text: &str, value: &mut f32) -> egui::Response {
+    const LABEL: f32 = 96.0;
+    const VALUE: f32 = 60.0;
+    let p = colors();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (name, _) = ui.allocate_exact_size(vec2(LABEL, 30.0), Sense::hover());
+        widgets::text_left(ui.painter(), pos2(name.left() + 4.0, name.center().y), label, ty::BODY, p.text, LABEL - 8.0);
+        let resp = widgets::thin_slider(ui, value, (ui.available_width() - VALUE).max(80.0), true, false);
+        let (shown, _) = ui.allocate_exact_size(vec2(VALUE, 30.0), Sense::hover());
+        ui.painter().text(pos2(shown.right() - 4.0, shown.center().y), egui::Align2::RIGHT_CENTER, value_text, ty::META.font(), p.dim);
+        resp
+    })
+    .inner
+}
+
+/// A line of small print under a setting.
+fn note(ui: &mut Ui, text: &str) {
+    ui.add_space(2.0);
+    ui.label(RichText::new(text).font(ty::SMALL.font()).color(colors().faint));
 }
 
 /// Show the log file in the system's file manager.

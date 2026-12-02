@@ -107,6 +107,13 @@ and *Connect a Navidrome server*.
   to an hour the music fades out over 30 seconds and pauses (your volume is back for
   the next play), or it stops at the end of the track, the album (after its last track
   in the queue) or the queue (even on repeat); the next track waits for play
+- **Gapless and crossfade:** tracks follow each other without a gap (the silence
+  encoders add at the start and end is cut). Settings → *Sound* sets a crossfade of up
+  to 12 seconds, each track blending into the next; never between tracks of the same
+  album, so albums still play gapless
+- **Equalizer:** five bands (60 Hz to 12 kHz, ±12 dB) and presets (Flat, Bass,
+  Treble, Vocal, Loudness) in Settings → *Sound*, for this computer and AirPlay
+  speakers alike; the level drops by the biggest boost, so nothing clips
 - **Search results:** artists, albums, playlists and podcasts in rows of cards over the
   tracks; *show all* opens all of one kind on a page of its own, as a grid of cards or
   a list (picked at the top, and remembered)
@@ -182,7 +189,9 @@ and *Connect a Navidrome server*.
 - **Plays more of the catalogue:** when a track isn't licensed in your region, dust uses
   the alternative version Deezer offers, like the web app does
 - **Podcasts:** find shows in Search and play their episodes (newest first, with dates);
-  the podcasts you follow on Deezer are under *Podcasts* in the sidebar
+  the podcasts you follow on Deezer are under *Podcasts* in the sidebar. While an
+  episode plays, the player bar's speed button plays podcasts at 0.75× to 2×, at the
+  same pitch (music always plays as recorded)
 - **Links:** paste a Deezer link (album, artist, playlist, track, or a share link) into
   Search to open it
 - **Synced with your account:** likes, follows and playlists, plus listening history and
@@ -428,7 +437,8 @@ src/
 │                      stall-proof network reads
 ├── player/            playback engine thread, queue (pure, tested), listen tracking (also what
 │                      the play history keeps), saved queue,
-│                      opening the next track ahead (preload.rs)
+│                      opening the next track ahead (preload.rs), dsp/ (equalizer, crossfade,
+│                      podcast speed)
 ├── output/            audio outputs behind the Sink trait (output::open sets one up), resampling
 │   ├── local.rs       sound card (cpal)
 │   └── airplay/       AirPlay 1 & 2 sender: discovery, RTSP, handshakes, packets, network threads,

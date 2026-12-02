@@ -5,9 +5,14 @@
 //! ([`super::preload`]). When the current track has been decoded to its end the
 //! engine switches to it at once, behind what the output still has queued of the
 //! old one (a [`Handoff`]), so track changes don't wait for the network or for the
-//! output to drain.
+//! output to drain. With a crossfade set, the switch comes that long before the
+//! end instead, and the old track plays out under the new one ([`Outgoing`]).
+//!
+//! Each decoded packet goes through [`super::dsp`] on its way to the output: podcast
+//! speed, the crossfade's mix, then the equalizer.
 
 use super::awake::{self, Awake};
+use super::dsp::{self, eq::Equalizer, stretch::Stretcher};
 use super::library::SharedLibrary;
 use super::listens::ListenTracker;
 use super::preload::{self, Preload, Spawner};
@@ -72,6 +77,18 @@ struct Handoff {
     next: Track,
 }
 
+/// The previous track playing out under the new one during a crossfade.
+struct Outgoing {
+    stream: Box<dyn Playback>,
+    /// Decoded and not mixed in yet.
+    buf: Vec<i16>,
+    /// Frames of the fade mixed so far, and in all.
+    done: usize,
+    total: usize,
+    /// The stream broke off: nothing more comes from it.
+    broken: bool,
+}
+
 /// An output lost mid-playback, being set up again.
 struct Reconnect {
     since: Instant,
@@ -124,6 +141,14 @@ pub struct Engine {
     reconnect: Option<Reconnect>,
     /// Held while playing so the OS doesn't throttle dust.
     awake: Option<Awake>,
+    /// Seconds each track blends into the next; 0 for none.
+    crossfade: f64,
+    outgoing: Option<Outgoing>,
+    eq: Equalizer,
+    /// How fast episodes play, and the stretcher doing it while one plays at
+    /// other than 1.
+    podcast_speed: f64,
+    stretcher: Option<Stretcher>,
 }
 
 impl Engine {
@@ -161,6 +186,11 @@ impl Engine {
             last_recover: None,
             reconnect: None,
             awake: None,
+            crossfade: 0.0,
+            outgoing: None,
+            eq: Equalizer::default(),
+            podcast_speed: 1.0,
+            stretcher: None,
         }
     }
 
@@ -257,6 +287,13 @@ impl Engine {
                 if self.sleep.set(s) {
                     self.restore_volume();
                 }
+            }
+            Cmd::Crossfade(secs) => self.crossfade = f64::from(secs.max(0.0)),
+            Cmd::Eq(Some(gains)) => self.eq.set(gains),
+            Cmd::Eq(None) => self.eq.clear(),
+            Cmd::Speed(speed) => {
+                self.podcast_speed = f64::from(speed.clamp(0.5, 3.0));
+                self.fit_stretcher();
             }
 
             Cmd::Enqueue(tracks) => self.queue.enqueue(tracks),
@@ -451,6 +488,7 @@ impl Engine {
         self.finish_listen();
         self.stream = None;
         self.pending.clear();
+        self.reset_dsp();
         self.playing = true;
         lock(&self.status).error = None;
         self.publish(true);
@@ -539,6 +577,10 @@ impl Engine {
     fn begin(&mut self, stream: Box<dyn Playback>, track: &Track) {
         self.stream = Some(stream);
         self.broken_at = None;
+        self.fit_stretcher();
+        if let Some(s) = self.stretcher.as_mut() {
+            s.reset();
+        }
         self.start_listen(track);
     }
 
@@ -584,9 +626,17 @@ impl Engine {
     fn update_preload(&mut self) {
         let due = !self.stops_here()
             && self.stream.as_ref().is_some_and(|s| {
-                s.finished() || self.queue.current().is_some_and(|t| t.duration > 0 && s.written() >= t.duration as f64 - PRELOAD_BEFORE)
+                s.finished()
+                    || self
+                        .queue
+                        .current()
+                        .is_some_and(|t| t.duration > 0 && s.written() >= t.duration as f64 - PRELOAD_BEFORE.max(self.crossfade + 5.0))
             });
-        if !due {
+        // From an episode to music (or back) at another speed, the output drains
+        // before the next track opens (see `hand_over`): nothing to open ahead.
+        let other_speed =
+            matches!((self.queue.current(), self.upcoming()), (Some(now), Some(next)) if self.speed_of(now) != self.speed_of(next));
+        if !due || other_speed {
             self.preload = None;
             return;
         }
@@ -610,12 +660,18 @@ impl Engine {
         }
     }
 
-    /// The current track has been decoded to its end: switch to the preloaded next
-    /// one right away, behind what the sink still has of this one. Returns whether
-    /// it did.
-    fn hand_over(&mut self) -> bool {
+    /// Switch to the preloaded next track right away, behind what the sink still has
+    /// of this one: once the current track is decoded to its end, or, with `fade`,
+    /// the crossfade before its end (the rest of it then plays out under the new
+    /// one). Returns whether it did.
+    fn hand_over(&mut self, fade: bool) -> bool {
         let (Some(next), Some(preload)) = (self.upcoming(), self.preload.as_ref()) else { return false };
         if !matches!(preload, Preload::Ready { .. }) || !preload.is_for(&next.id) {
+            return false;
+        }
+        // The sink's queue plays at one speed: from an episode to music, or the
+        // other way, let it drain first.
+        if self.queue.current().is_some_and(|t| self.speed_of(t) != self.speed_of(next)) {
             return false;
         }
         let Some((_, playback)) = self.preload.take().and_then(Preload::take_ready) else { return false };
@@ -628,14 +684,44 @@ impl Engine {
             return false;
         }
         let Some(next) = self.queue.current().cloned() else { return false };
-        log_debug!("{} – {} ended; switching to the preloaded {} without draining", previous.artist, previous.title, next.id);
         let starts_at = playback.written();
         // The new track's listen starts when it's heard (see `settle_handoff`).
         self.end_handoff();
-        self.stream = Some(playback);
+        let old = self.stream.replace(playback);
+        if fade {
+            let left = (f64::from(previous.duration) - ended_at).clamp(0.5, self.crossfade);
+            log_debug!("{} – {}: crossfading into the preloaded {} over {left:.1} s", previous.artist, previous.title, next.id);
+            self.outgoing =
+                old.map(|stream| Outgoing { stream, buf: Vec::new(), done: 0, total: (left * f64::from(RATE)) as usize, broken: false });
+        } else {
+            log_debug!("{} – {} ended; switching to the preloaded {} without draining", previous.artist, previous.title, next.id);
+        }
         self.broken_at = None;
+        if let Some(s) = self.stretcher.as_mut() {
+            s.reset();
+        }
         self.handoff = Some(Handoff { track: previous, index, ended_at, starts_at, next });
         true
+    }
+
+    /// Whether the current track is far enough in to crossfade into the next one,
+    /// opened and ready. Not with episodes, repeat one, or tracks of one album
+    /// (those play gapless, as the album runs), nor when the length isn't known.
+    fn fade_due(&self) -> bool {
+        if self.crossfade <= 0.0 || self.outgoing.is_some() || self.handoff.is_some() || self.repeat == Repeat::One || self.stops_here() {
+            return false;
+        }
+        let (Some(current), Some(next), Some(stream)) = (self.queue.current(), self.upcoming(), self.stream.as_ref()) else { return false };
+        let same_album = !current.album_id.is_empty() && current.album_id == next.album_id;
+        let fits = |t: &Track| t.duration > 0 && f64::from(t.duration) > 2.0 * self.crossfade;
+        !current.is_episode()
+            && !next.is_episode()
+            && !same_album
+            && fits(current)
+            && fits(next)
+            && !stream.finished()
+            && stream.written() >= f64::from(current.duration) - self.crossfade
+            && self.preload.as_ref().is_some_and(|p| matches!(p, Preload::Ready { .. }) && p.is_for(&next.id))
     }
 
     /// Once the sink plays the track switched to, report the previous track's listen
@@ -718,6 +804,7 @@ impl Engine {
                 s.pause();
             }
             self.pending.clear();
+            self.reset_dsp();
             self.queue.replace(Vec::new(), 0);
             self.restored_at = None;
         }
@@ -730,6 +817,7 @@ impl Engine {
         // listen is reported.
         self.handoff = None;
         self.preload = None;
+        self.outgoing = None;
         self.finish_listen();
         self.stream = None;
         self.playing = false;
@@ -757,10 +845,14 @@ impl Engine {
         }
         // The previous track's rest is flushed below: the new one is what plays.
         self.end_handoff();
+        if self.stream.is_none() {
+            return;
+        }
+        self.pending.clear();
+        self.reset_dsp();
         let Some(stream) = self.stream.as_mut() else { return };
         log_debug!("seek to {t:.1} s");
         let t = t.max(0.0);
-        self.pending.clear();
         if stream.needs_reopen_for(t) {
             match stream.reopen(t) {
                 Ok(reopened) => self.stream = Some(reopened),
@@ -813,13 +905,19 @@ impl Engine {
             return;
         }
         self.update_preload();
+        if self.fade_due() && self.hand_over(true) {
+            self.publish(true);
+        }
         let Some(stream) = self.stream.as_mut() else { return };
         if stream.finished() {
             self.end_of_stream();
             return;
         }
         match stream.decode_next(&mut self.pending) {
-            Decoded::Audio { ends_at } => self.pending_end = ends_at,
+            Decoded::Audio { ends_at } => {
+                self.pending_end = ends_at;
+                self.process();
+            }
             Decoded::Nothing | Decoded::End => {}
             Decoded::Broken(why) => self.resume_broken(why),
         }
@@ -874,7 +972,7 @@ impl Engine {
     /// open the next one here (also how open errors are reported).
     fn end_of_stream(&mut self) {
         if !self.stops_here() {
-            if self.hand_over() {
+            if self.hand_over(false) {
                 self.publish(true);
                 return;
             }
@@ -900,6 +998,71 @@ impl Engine {
         }
     }
 
+    /// A packet just decoded into `pending`, on its way to the sink: played at the
+    /// podcast speed, the previous track mixed in during a crossfade, equalized.
+    fn process(&mut self) {
+        if let Some(s) = self.stretcher.as_mut() {
+            s.process(&mut self.pending);
+        }
+        self.mix_outgoing();
+        self.eq.process(&mut self.pending);
+        // All of it held back by the stretcher: it's decoded, all the same.
+        if self.pending.is_empty()
+            && let Some(stream) = self.stream.as_mut()
+        {
+            stream.set_written(self.pending_end);
+        }
+    }
+
+    /// Mix the track crossfading out into `pending`, and let it go once the fade
+    /// is over (or it ends).
+    fn mix_outgoing(&mut self) {
+        let Some(out) = self.outgoing.as_mut() else { return };
+        let need = self.pending.len();
+        while out.buf.len() < need && !out.broken && !out.stream.finished() {
+            match out.stream.decode_next(&mut out.buf) {
+                Decoded::Audio { ends_at } => out.stream.set_written(ends_at),
+                Decoded::Broken(why) => {
+                    log_warn!("the track fading out broke off: {why}");
+                    out.broken = true;
+                }
+                Decoded::Nothing | Decoded::End => {}
+            }
+        }
+        let take = need.min(out.buf.len());
+        dsp::crossfade(&mut self.pending, &out.buf[..take], out.done, out.total);
+        out.buf.drain(..take);
+        out.done += need / 2;
+        let ended = out.buf.is_empty() && (out.broken || out.stream.finished());
+        if out.done >= out.total || ended {
+            self.outgoing = None;
+        }
+    }
+
+    /// How fast `track` plays.
+    fn speed_of(&self, track: &Track) -> f64 {
+        if track.is_episode() { self.podcast_speed } else { 1.0 }
+    }
+
+    /// Have a stretcher while the current track plays at other than 1, at its speed.
+    fn fit_stretcher(&mut self) {
+        let speed = self.queue.current().map_or(1.0, |t| self.speed_of(t));
+        match self.stretcher.as_mut() {
+            _ if (speed - 1.0).abs() < 1e-3 => self.stretcher = None,
+            Some(s) => s.set_speed(speed),
+            None => self.stretcher = Some(Stretcher::new(speed)),
+        }
+    }
+
+    /// Forget the processing's memory of what played: what comes next cuts in.
+    fn reset_dsp(&mut self) {
+        self.outgoing = None;
+        self.eq.reset();
+        if let Some(s) = self.stretcher.as_mut() {
+            s.reset();
+        }
+    }
+
     // ------------------------------------------------------------ status
 
     /// Playback position in the current stream of what is audible now.
@@ -912,7 +1075,9 @@ impl Engine {
     fn heard_position(&self) -> f64 {
         let Some(s) = &self.stream else { return 0.0 };
         let delay = self.sink.as_ref().map_or(0, |k| k.pending_frames() + k.latency_frames());
-        s.written() - delay as f64 / RATE as f64
+        // What the stretcher holds is track time; what the sink holds plays at speed.
+        let (held, speed) = self.stretcher.as_ref().map_or((0, 1.0), |s| (s.held(), s.speed()));
+        s.written() - (held as f64 + delay as f64 * speed) / RATE as f64
     }
 
     /// The position the status shows: in the previous track while it plays out.
@@ -948,6 +1113,7 @@ impl Engine {
         st.shuffle = self.queue.shuffled();
         st.repeat = self.repeat;
         st.sleep = self.sleep.get();
+        st.speed = self.stretcher.as_ref().map_or(1.0, |s| s.speed() as f32);
         st.index = self.handoff.as_ref().map_or(self.queue.index(), |h| h.index);
         if let Some(snapshot) = self.queue.take_snapshot() {
             st.queue = Arc::new(snapshot);
@@ -2150,5 +2316,111 @@ mod tests {
         e.handle(Cmd::Sleep(Some(Sleep::EndOfTrack)));
         decode_to_end(&mut e);
         assert_eq!(jobs.borrow().len(), 0);
+    }
+
+    fn album_track(id: u64, secs: u32, album: &str) -> Track {
+        Track { album_id: album.into(), ..track(id, secs) }
+    }
+
+    fn episode(id: u64, secs: u32) -> Track {
+        let episode = crate::model::Episode { url: format!("https://example.com/{id}.mp3"), show_id: "1".into(), published: String::new() };
+        Track { origin: Origin::Episode(episode), ..track(id, secs) }
+    }
+
+    /// Step until the stream is track `id`; where the one before had got to.
+    fn step_until_playing(e: &mut Engine, id: u64) -> f64 {
+        for _ in 0..10_000 {
+            let before = e.stream.as_ref().map_or(0.0, |s| s.written());
+            e.step();
+            if now_playing(e) == Some(id) {
+                return before;
+            }
+        }
+        panic!("{id} never started");
+    }
+
+    #[test]
+    fn a_crossfade_starts_that_long_before_the_end_and_plays_the_old_track_out() {
+        let (mut e, _, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Crossfade(3.0));
+        e.handle(Cmd::Play(vec![album_track(1, 10, "a"), album_track(2, 10, "b")], 0));
+        let at = step_until_playing(&mut e, 2);
+        assert!((7.0..8.0).contains(&at), "switched at {at}");
+        assert!(e.outgoing.is_some(), "the first plays out under the second");
+        for _ in 0..20 {
+            e.step();
+        }
+        assert!(e.outgoing.is_none(), "and lets go once it ends");
+        assert_eq!(now_playing(&e), Some(2));
+        play_out(&mut e);
+    }
+
+    #[test]
+    fn no_crossfade_within_an_album_or_into_an_episode() {
+        for next in [album_track(2, 10, "a"), Track { album_id: "b".into(), ..episode(2, 10) }] {
+            let (mut e, _, _tx) = engine(FakeLibrary::default());
+            e.handle(Cmd::Crossfade(3.0));
+            e.handle(Cmd::Play(vec![album_track(1, 10, "a"), next], 0));
+            assert_eq!(step_until_playing(&mut e, 2), 10.0, "the first played to its end");
+            assert!(e.outgoing.is_none());
+        }
+    }
+
+    #[test]
+    fn skipping_during_a_crossfade_cuts_it() {
+        let (mut e, _, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Crossfade(3.0));
+        e.handle(Cmd::Play(vec![album_track(1, 10, "a"), album_track(2, 10, "b"), album_track(3, 10, "c")], 0));
+        step_until_playing(&mut e, 2);
+        assert!(e.outgoing.is_some());
+        e.handle(Cmd::Next);
+        assert!(e.outgoing.is_none());
+        assert_eq!(now_playing(&e), Some(3));
+    }
+
+    #[test]
+    fn episodes_play_at_the_podcast_speed_and_music_at_one() {
+        let (mut e, lib, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Speed(1.5));
+        e.handle(Cmd::Play(vec![episode(1, 5), track(2, 5)], 0));
+        assert_eq!(e.stretcher.as_ref().map(Stretcher::speed), Some(1.5));
+        e.publish(false);
+        assert_eq!(e.status.lock().unwrap().speed, 1.5);
+        step_until_playing(&mut e, 2);
+        assert!(e.stretcher.is_none(), "music isn't stretched");
+        play_out(&mut e);
+        assert_eq!(*lib.opened.lock().unwrap(), [1, 2], "the episode drained, then the music started");
+
+        e.handle(Cmd::Play(vec![episode(3, 5)], 0));
+        e.handle(Cmd::Speed(1.0));
+        assert!(e.stretcher.is_none(), "back to 1: nothing to stretch");
+    }
+
+    #[test]
+    fn the_position_counts_what_the_output_holds_at_speed() {
+        struct Holding;
+        impl Sink for Holding {
+            fn write(&mut self, samples: &[i16]) -> usize {
+                samples.len()
+            }
+            fn pending_frames(&self) -> usize {
+                RATE as usize
+            }
+            fn latency_frames(&self) -> usize {
+                0
+            }
+            fn pause(&mut self) {}
+            fn resume(&mut self) {}
+            fn flush(&mut self) {}
+            fn set_volume(&mut self, _: f32) {}
+        }
+        let (tx, rx) = channel();
+        drop(tx);
+        let mut e = with_outputs(rx, Arc::new(Mutex::new(Status::default())), 0.5, Box::new(|_, _| Ok(Box::new(Holding) as _)));
+        e.library = Some(Arc::new(FakeLibrary::default()));
+        e.handle(Cmd::Speed(2.0));
+        e.handle(Cmd::Play(vec![episode(1, 60)], 0));
+        e.stream.as_mut().unwrap().set_written(30.0);
+        assert_eq!(e.heard_position(), 28.0, "a second held at 2× is two seconds of the episode");
     }
 }
