@@ -8,6 +8,8 @@
 - Equalizer: five bands with presets, in Settings → *Sound* and `⌘K`
 - Podcast speed: 0.75× to 2× at the same pitch, from the player bar while an episode
   plays (and `⌘K`)
+- Podcasts pick up where you left off, and a show's episodes say how much is left or
+  that they were played
 
 ## 0.39.1 (2026-12-01)
 

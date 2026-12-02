@@ -103,6 +103,7 @@ impl App {
                 columns: &columns,
                 now: (playing_id, playing),
                 liked: &liked,
+                episode_left: &|track| track.is_episode().then(|| self.episodes.left(track)).flatten(),
                 menu: RowMenu {
                     playlists: Playlists { all: &self.library.playlists, recent: &self.prefs.recent_playlists },
                     removable,

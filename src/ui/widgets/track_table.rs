@@ -101,6 +101,9 @@ pub struct Table<'a> {
     /// The playing track's id, and whether it's playing (not paused).
     pub now: (Option<&'a TrackId>, bool),
     pub liked: &'a dyn Fn(&TrackId) -> bool,
+    /// For an episode, how much is left ("23m left", or "Played" and true) in
+    /// place of its length.
+    pub episode_left: &'a dyn Fn(&Track) -> Option<(String, bool)>,
     pub menu: RowMenu<'a>,
 }
 
@@ -214,7 +217,12 @@ fn track_row(
             }
         }
     }
-    painter.text(pos2(columns.time, cy), Align2::RIGHT_CENTER, mmss(track.duration as f64), ty::META.font(), sub_color);
+    let (time, time_color) = match (table.episode_left)(track) {
+        Some((left, true)) => (left, p.faint),
+        Some((left, false)) => (left, p.accent),
+        None => (mmss(track.duration as f64), sub_color),
+    };
+    painter.text(pos2(columns.time, cy), Align2::RIGHT_CENTER, time, ty::META.font(), time_color);
     // Heart: always shown when liked, on hover otherwise (songs only).
     if !track.is_episode() && (liked || hovered) && heart_at(ui, pos2(columns.heart, cy), ("row", i), liked, 15.0).clicked() {
         acts.push(Action::ToggleLike(Likeable::Track(track.id.clone())));

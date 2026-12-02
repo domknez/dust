@@ -13,6 +13,7 @@
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
 //! - [`selection`]: the rows picked in the track list on screen
 //! - [`plays`]: the play history, kept on this computer
+//! - [`episodes`]: where podcast episodes were left, to start there next time
 //! - [`crate_store`]: the Crate, things to check out later; [`sync`]: where it and
 //!   the play history are kept, synced through a folder, backed up daily
 //! - [`release_watch`]: new releases from the artists followed and listened to
@@ -27,6 +28,7 @@ mod app;
 mod browse;
 mod covers;
 mod crate_store;
+mod episodes;
 mod files;
 mod format;
 mod genres;

@@ -191,7 +191,8 @@ and *Connect a Navidrome server*.
 - **Podcasts:** find shows in Search and play their episodes (newest first, with dates);
   the podcasts you follow on Deezer are under *Podcasts* in the sidebar. While an
   episode plays, the player bar's speed button plays podcasts at 0.75× to 2×, at the
-  same pitch (music always plays as recorded)
+  same pitch (music always plays as recorded). An episode left halfway starts where you
+  left it next time, even after a restart; its row shows how much is left, or *Played*
 - **Links:** paste a Deezer link (album, artist, playlist, track, or a share link) into
   Search to open it
 - **Synced with your account:** likes, follows and playlists, plus listening history and

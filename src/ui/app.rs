@@ -141,6 +141,8 @@ pub struct App {
     pub(super) history_view: super::views::HistoryView,
     /// New releases looked for, of the source in use.
     pub(super) releases: super::release_watch::Watch,
+    /// Where podcast episodes were left.
+    pub(super) episodes: super::episodes::Episodes,
     /// A playlist being imported from a file.
     pub(super) importing: super::import::Importing,
     /// The command palette, while it's open.
@@ -229,6 +231,11 @@ impl App {
         let sync_dir = prefs.sync_folder.as_ref().filter(|_| !prefs.device.is_empty()).map(|f| SyncDir::new(f, &prefs.device));
         let plays = Plays::load(Log::new("history", queues.dir(), sync_dir.as_ref()));
         let store = Crate::load(Log::new("crate", queues.dir(), sync_dir.as_ref()));
+        let episodes = super::episodes::Episodes::load(queues.dir().map(std::path::Path::to_path_buf));
+        let starts = episodes.starts();
+        if !starts.is_empty() {
+            player.send(Cmd::EpisodeStarts(std::sync::Arc::new(starts)));
+        }
         Self {
             player,
             jobs,
@@ -245,6 +252,7 @@ impl App {
             crates: super::views::Crates::new(store),
             history_view: Default::default(),
             releases: Default::default(),
+            episodes,
             importing: Default::default(),
             palette: None,
             status: None,
@@ -749,6 +757,9 @@ impl App {
         let st = self.player.status();
         self.persist_playback(&st);
         self.save_queue_if_changed(&st);
+        if self.episodes.update(&st, std::time::Instant::now()) {
+            self.player.send(Cmd::EpisodeStarts(std::sync::Arc::new(self.episodes.starts())));
+        }
         if let Some(np) = &mut self.now_playing {
             np.update(&self.covers, &st);
         }
@@ -766,6 +777,7 @@ impl eframe::App for App {
         if let Some(client) = &self.client {
             self.save_queue_now(&client.queue_file());
         }
+        self.episodes.flush();
         // An AirPlay speaker left with an open session may turn the next start
         // (an update's relaunch, say) away; its goodbye takes well under this.
         self.player.shut_down(std::time::Duration::from_secs(2));
@@ -1150,10 +1162,7 @@ mod tests {
         t.update(Action::PodcastSpeed(1.25));
         let sent = t.sent();
         assert!(
-            matches!(
-                sent[..],
-                [Cmd::Crossfade(12.0), Cmd::Eq(Some([2.0, 0.0, 0.0, 0.0, -3.0])), Cmd::Eq(None), Cmd::Speed(1.25)]
-            ),
+            matches!(sent[..], [Cmd::Crossfade(12.0), Cmd::Eq(Some([2.0, 0.0, 0.0, 0.0, -3.0])), Cmd::Eq(None), Cmd::Speed(1.25)]),
             "the longest crossfade; moving a band turns the equalizer on"
         );
         let p = &t.app.prefs;

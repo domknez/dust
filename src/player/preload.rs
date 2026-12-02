@@ -42,15 +42,15 @@ pub enum Preload {
 }
 
 impl Preload {
-    /// Start opening `track` from its start.
-    pub fn open(spawn: &Spawner, library: SharedLibrary, track: &Track, quality: Quality) -> Preload {
+    /// Start opening `track` at `at` seconds (its start, or where an episode was left).
+    pub fn open(spawn: &Spawner, library: SharedLibrary, track: &Track, quality: Quality, at: f64) -> Preload {
         let (tx, rx) = mpsc::channel();
         let job_track = track.clone();
         log_debug!("preloading {} {} – {}", track.id, track.artist, track.title);
         spawn(Box::new(move || {
             let started = Instant::now();
-            let opened = library.open(&job_track, quality, 0.0);
-            log_opened(&job_track, 0.0, started, &opened);
+            let opened = library.open(&job_track, quality, at);
+            log_opened(&job_track, at, started, &opened);
             // Nobody listening: the preload was dropped, and the stream goes with it.
             let _ = tx.send(opened);
         }));

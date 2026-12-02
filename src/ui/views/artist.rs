@@ -89,6 +89,7 @@ impl App {
                     columns: &columns,
                     now,
                     liked: &liked,
+                    episode_left: &|_| None,
                     menu: RowMenu {
                         playlists: Playlists { all: &self.library.playlists, recent: &self.prefs.recent_playlists },
                         removable: false,

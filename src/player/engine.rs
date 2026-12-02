@@ -20,7 +20,7 @@ use super::queue::{Flow, Queue, Removed};
 use super::sleep::{SleepTimer, Tick};
 use super::{Cmd, Output, Repeat, State, Status};
 use crate::media::{Decoded, OpenError, Playback};
-use crate::model::{Quality, Track};
+use crate::model::{Quality, Track, TrackId};
 use crate::output::{self, RATE, Sink};
 use eframe::egui;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
@@ -149,6 +149,8 @@ pub struct Engine {
     /// other than 1.
     podcast_speed: f64,
     stretcher: Option<Stretcher>,
+    /// Where episodes were left (see [`Engine::start_of`]).
+    episode_starts: Arc<std::collections::HashMap<TrackId, f64>>,
 }
 
 impl Engine {
@@ -191,6 +193,7 @@ impl Engine {
             eq: Equalizer::default(),
             podcast_speed: 1.0,
             stretcher: None,
+            episode_starts: Arc::default(),
         }
     }
 
@@ -258,6 +261,7 @@ impl Engine {
             }
             Cmd::ReportListens(on) => self.listens.enabled = on,
             Cmd::Heard(heard) => self.queue.set_heard(heard),
+            Cmd::EpisodeStarts(starts) => self.episode_starts = starts,
             Cmd::Output(o) => self.switch_output(o),
             Cmd::Quit(done) => {
                 // Dropping the sink tears its session down (briefly, see the sink).
@@ -480,6 +484,8 @@ impl Engine {
     /// (Re)start the current queue entry at `at` seconds, skipping unplayable tracks.
     /// A network problem stops at the track instead (see [`Engine::halt`]).
     fn start_track(&mut self, at: f64) {
+        // The track playing, started over: from where asked, not where it was left.
+        let again = self.stream.as_ref().map(|s| s.song_id());
         self.restored_at = None;
         // The new track replaces both: the old one's rest is flushed, and the one
         // switched to (if any) was never heard.
@@ -504,6 +510,7 @@ impl Engine {
         }
         let mut failures = 0;
         while let Some(track) = self.queue.current().cloned() {
+            let at = self.start_of(&track, at, again.as_ref());
             match self.open(&track, at) {
                 Ok(stream) => {
                     self.begin(stream, &track);
@@ -545,11 +552,13 @@ impl Engine {
         // A track shorter than the sink's buffer may end before it was heard to start.
         self.end_handoff();
         self.finish_listen();
-        match self.open(&track, 0.0) {
+        let again = (self.repeat == Repeat::One).then(|| track.id.clone());
+        let at = self.start_of(&track, 0.0, again.as_ref());
+        match self.open(&track, at) {
             Ok(stream) => self.begin(stream, &track),
             Err(OpenError::Transient(e)) => {
                 self.error(format!("{} – {}: {e}", track.artist, track.title));
-                self.halt(0.0);
+                self.halt(at);
             }
             Err(OpenError::Unavailable(e)) => {
                 self.error(format!("{} – {}: {e}", track.artist, track.title));
@@ -649,7 +658,11 @@ impl Engine {
         let Some(library) = self.library.clone() else { return };
         match (self.upcoming(), &self.preload) {
             (Some(next), Some(p)) if p.is_for(&next.id) => {}
-            (Some(next), _) => self.preload = Some(Preload::open(&self.spawn, library, next, self.quality)),
+            (Some(next), _) => {
+                let again = (self.repeat == Repeat::One).then(|| next.id.clone());
+                let at = self.start_of(next, 0.0, again.as_ref());
+                self.preload = Some(Preload::open(&self.spawn, library, next, self.quality, at));
+            }
             (None, Some(Preload::Refilling { .. } | Preload::Failed { id: None })) => {}
             (None, _) => {
                 self.preload = match self.queue.flow.clone() {
@@ -1037,6 +1050,15 @@ impl Engine {
         if out.done >= out.total || ended {
             self.outgoing = None;
         }
+    }
+
+    /// Where to open `track` when asked for `at`: an episode opened from its start
+    /// begins where it was left, unless it's the one playing (`again`), started over.
+    fn start_of(&self, track: &Track, at: f64, again: Option<&TrackId>) -> f64 {
+        if at > 0.0 || !track.is_episode() || again == Some(&track.id) {
+            return at;
+        }
+        self.episode_starts.get(&track.id).copied().unwrap_or(0.0)
     }
 
     /// How fast `track` plays.
@@ -2422,5 +2444,22 @@ mod tests {
         e.handle(Cmd::Play(vec![episode(1, 60)], 0));
         e.stream.as_mut().unwrap().set_written(30.0);
         assert_eq!(e.heard_position(), 28.0, "a second held at 2× is two seconds of the episode");
+    }
+
+    #[test]
+    fn an_episode_opens_where_it_was_left_but_starting_over_starts_over() {
+        let (mut e, _, _tx) = engine(FakeLibrary::default());
+        let starts = [(TrackId::from(1), 120.0), (TrackId::from(2), 300.0), (TrackId::from(3), 50.0)];
+        e.handle(Cmd::EpisodeStarts(Arc::new(starts.into_iter().collect())));
+        e.handle(Cmd::Play(vec![episode(1, 600), episode(2, 600), track(3, 600)], 0));
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(120.0));
+        e.handle(Cmd::Seek(0.0));
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(0.0), "a seek goes where asked");
+        e.handle(Cmd::JumpTo(0));
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(0.0), "the one playing, started over");
+        e.handle(Cmd::Next);
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(300.0));
+        e.handle(Cmd::Next);
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(0.0), "music starts at its start");
     }
 }

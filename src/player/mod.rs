@@ -83,6 +83,8 @@ pub enum Cmd {
     /// The play history of the source in use; None with the history off. From the
     /// next shuffle on, shuffle favours what wasn't heard for a while.
     Heard(Option<Arc<LastHeard>>),
+    /// Where podcast episodes were left: one opened from its start begins there.
+    EpisodeStarts(Arc<std::collections::HashMap<TrackId, f64>>),
     Output(Output),
     /// dust is quitting: let go of the output (an AirPlay speaker gets its
     /// TEARDOWN, so the next start finds it free), say so on the sender and end.
