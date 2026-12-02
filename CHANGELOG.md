@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Click a genre tag on an artist's page to search for that genre
+
 ## 0.39.1 (2026-12-01)
 
 - The lists made from your history (*On repeat*, *Found lately*, *Not heard in a

@@ -117,7 +117,8 @@ and *Connect a Navidrome server*.
   *not heard* from your play history, with how many you've heard. Up to four genre tags
   sit next to the fan and release counts: looked up on MusicBrainz by the artist's name
   (so two artists of the same name may get the same ones), once per artist while dust
-  runs. And *Last.fm* opens their page there in the browser
+  runs; click one to search for that genre. And *Last.fm* opens their page there in the
+  browser
 - **Command palette:** `⌘K` (Ctrl+K elsewhere, or *Commands…* in the account menu):
   type to go to a page, a playlist or an artist you listen to, or to do something:
   like, add to a playlist or save the track playing to the Crate, play Flow by mood or

@@ -37,7 +37,7 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let width = ui.available_width();
             let (head, _) = ui.allocate_exact_size(vec2(width, HEADER), Sense::hover());
-            self.artist_header(ui, head, artist);
+            self.artist_header(ui, head, artist, acts);
             let (row, _) = ui.allocate_exact_size(vec2(width, BUTTONS), Sense::hover());
             self.artist_buttons(ui, row, artist, acts);
 
@@ -134,7 +134,7 @@ impl App {
 
     /// Dark band: tag, fans and releases, a very large name, and the picture in a
     /// dashed lime ring on the right.
-    fn artist_header(&mut self, ui: &mut Ui, head: Rect, artist: &ArtistView) {
+    fn artist_header(&mut self, ui: &mut Ui, head: Rect, artist: &ArtistView, acts: &mut Actions) {
         let p = colors();
         let page = self.browse.artist_page.ready();
         header_band(ui.painter(), head);
@@ -168,7 +168,9 @@ impl App {
                 text_left(ui.painter(), pos2(tag.right() + 10.0, tag.center().y), &meta, ty::META, p.dim, x + width - tag.right() - 10.0);
             if self.prefs.genres {
                 let genres = self.genres.of(&self.jobs, &pg.name);
-                genre_pills(ui.painter(), meta.right() + 14.0, tag.center().y, x + width, &genres);
+                if let Some(genre) = genre_pills(ui, meta.right() + 14.0, tag.center().y, x + width, &genres) {
+                    acts.push(Action::SearchFor(genre.to_string()));
+                }
             }
         }
         let name = page.map_or(artist.name.as_str(), |pg| pg.name.as_str());
@@ -240,20 +242,27 @@ fn lastfm_page(name: &str) -> String {
 }
 
 /// Genres as small outlined pills in a row from `left` (its middle at `y`), as
-/// many as fit before `right`.
-fn genre_pills(painter: &egui::Painter, left: f32, y: f32, right: f32, genres: &[String]) {
+/// many as fit before `right`; returns the one clicked, to search for.
+fn genre_pills<'a>(ui: &Ui, left: f32, y: f32, right: f32, genres: &'a [String]) -> Option<&'a str> {
     let p = colors();
     let mut x = left;
+    let mut clicked = None;
     for genre in genres {
-        let galley = painter.layout_no_wrap(genre.clone(), ty::META.font(), p.dim);
+        let galley = ui.painter().layout_no_wrap(genre.clone(), ty::META.font(), p.dim);
         let pill = Rect::from_min_size(pos2(x, y - 9.0), vec2(galley.size().x + 16.0, 18.0));
         if pill.right() > right {
             break;
         }
-        painter.rect_stroke(pill, CornerRadius::same(9), egui::Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-        painter.galley(pos2(pill.left() + 8.0, y - galley.size().y / 2.0), galley, p.dim);
+        let resp = ui.interact(pill, ui.scope_id().with(("genre", genre)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let (edge, text) = if resp.hovered() { (p.accent, p.text) } else { (p.border, p.dim) };
+        ui.painter().rect_stroke(pill, CornerRadius::same(9), egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+        ui.painter().galley(pos2(pill.left() + 8.0, y - galley.size().y / 2.0), galley, text);
+        if resp.on_hover_text(format!("Search for {genre}")).clicked() {
+            clicked = Some(genre.as_str());
+        }
         x = pill.right() + 6.0;
     }
+    clicked
 }
 
 /// The artist's popular tracks as a plain list ("show all").
