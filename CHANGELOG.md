@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.40.0 (2026-12-03)
+
 - Click a genre tag on an artist's page to search for that genre
 - Crossfade: Settings → *Sound* blends each track into the next over up to 12
   seconds; tracks of the same album still play gapless
