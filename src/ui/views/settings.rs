@@ -1,23 +1,29 @@
-//! The Settings window: a list of sections on the left (General, Playback, Sound,
-//! Features, Sidebar, Crate and history, Updates, Troubleshooting), the section's
-//! settings on the right. Opens from the account menu or with ⌘, (Ctrl+, elsewhere).
+//! The Settings window: a search box and the sections on the left (General,
+//! Account, Sound, Features & sidebar, Devices, Crate & history, About), the
+//! section's settings on the right, or what the search found. Opens from the
+//! account menu or with ⌘, (Ctrl+, elsewhere).
 
-use crate::model::{BanEntry, Quality};
+use crate::model::{Ban, BanEntry, Quality};
 use crate::player::dsp::eq::{BANDS, Gains, RANGE};
+use crate::player::{Output, Status};
 use crate::settings::MAX_CROSSFADE;
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::notify;
-use crate::ui::style::icons::Icon;
-use crate::ui::style::{Appearance, colors, typography as ty};
+use crate::ui::style::icons::{self, Icon};
+use crate::ui::style::{Appearance, colors, radius, typography as ty};
 use crate::ui::switches::{Page, Switch};
 use crate::ui::widgets;
-use eframe::egui::{self, RichText, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
-const WIDTH: f32 = 640.0;
-/// The list of sections.
-const NAV_WIDTH: f32 = 168.0;
-const HEIGHT: f32 = 460.0;
+const WIDTH: f32 = 720.0;
+/// The search box and the list of sections.
+const NAV_WIDTH: f32 = 184.0;
+const HEIGHT: f32 = 500.0;
+/// The equalizer's curve.
+const CURVE_HEIGHT: f32 = 84.0;
+/// Where a problem is reported.
+const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
 /// The equalizer's presets.
 const PRESETS: [(&str, Gains); 5] = [
     ("Flat", [0.0; 5]),
@@ -32,46 +38,100 @@ const PRESETS: [(&str, Gains); 5] = [
 pub enum Section {
     #[default]
     General,
-    Playback,
+    /// The account played from: its quality, listen reports and what it won't play.
+    Account,
     Sound,
-    /// What the account keeps out of Flow and mixes (sources that have it).
-    NotPlayed,
+    /// The parts that can be turned off, and the sidebar's pages.
     Features,
-    Sidebar,
+    /// AirPlay speakers and the phone remote.
+    Devices,
     Sync,
-    Remote,
-    Updates,
-    Troubleshooting,
+    /// The version, updates and help.
+    About,
 }
 
 impl Section {
-    const ALL: [Section; 10] = [
-        Section::General,
-        Section::Playback,
-        Section::Sound,
-        Section::NotPlayed,
-        Section::Features,
-        Section::Sidebar,
-        Section::Sync,
-        Section::Remote,
-        Section::Updates,
-        Section::Troubleshooting,
-    ];
+    const ALL: [Section; 7] =
+        [Section::General, Section::Account, Section::Sound, Section::Features, Section::Devices, Section::Sync, Section::About];
 
     fn label(self) -> &'static str {
         match self {
             Section::General => "General",
-            Section::Playback => "Playback",
+            Section::Account => "Account",
             Section::Sound => "Sound",
-            Section::NotPlayed => "Not played",
-            Section::Features => "Features",
-            Section::Sidebar => "Sidebar",
-            Section::Sync => "Crate and history",
-            Section::Remote => "Phone remote",
-            Section::Updates => "Updates",
-            Section::Troubleshooting => "Troubleshooting",
+            Section::Features => "Features & sidebar",
+            Section::Devices => "Devices",
+            Section::Sync => "Crate & history",
+            Section::About => "About",
         }
     }
+
+    /// The line under its title.
+    fn about(self) -> &'static str {
+        match self {
+            Section::General => "How dust looks, and what it tells you",
+            Section::Account => "The account dust plays from",
+            Section::Sound => "How playback sounds, on this computer and on speakers",
+            Section::Features => "Turn off the parts of dust you don't use, and pick the sidebar's pages",
+            Section::Devices => "Speakers to play on, and a phone to control dust from",
+            Section::Sync => "Where your Crate and play history are kept",
+            Section::About => "The version, updates and help",
+        }
+    }
+}
+
+/// What a setting needs of the source to be there at all.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Needs {
+    Nothing,
+    /// Notifications this system can show (or ones on, so they can go off).
+    Notify,
+    Quality,
+    Bans,
+    Releases,
+}
+
+/// What the search box finds: each setting's name, its section and other words
+/// it goes by.
+const FINDABLE: &[(Section, &str, &str, Needs)] = &[
+    (Section::General, "Appearance", "theme dark light system mode", Needs::Nothing),
+    (Section::General, "Notify on track change", "notifications", Needs::Notify),
+    (Section::Account, "Log out", "sign out profile switch account", Needs::Nothing),
+    (Section::Account, "Streaming quality", "mp3 flac lossless hifi bitrate", Needs::Quality),
+    (Section::Account, "Report listens", "share listening plays server scrobble history", Needs::Nothing),
+    (Section::Account, "Not played", "don't play ban blocked dislike tracks artists flow", Needs::Bans),
+    (Section::Sound, "Crossfade", "fade gapless blend transition", Needs::Nothing),
+    (Section::Sound, "Equalizer", "eq bass treble vocal loudness presets", Needs::Nothing),
+    (Section::Features, "Crate", "save later notes", Needs::Nothing),
+    (Section::Features, "New releases to the Crate", "alerts albums singles", Needs::Releases),
+    (Section::Features, "Play history", "listening stats recap shuffle heard new to me", Needs::Nothing),
+    (Section::Features, "Lyrics", "words", Needs::Nothing),
+    (Section::Features, "Artist genres", "musicbrainz tags", Needs::Nothing),
+    (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
+    (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
+    (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
+    (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
+    (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
+    (Section::Sync, "Backups", "restore", Needs::Nothing),
+    (Section::About, "Updates", "check version new", Needs::Nothing),
+    (Section::About, "Show log file", "troubleshooting debug log", Needs::Nothing),
+    (Section::About, "Report a problem", "bug issue github help", Needs::Nothing),
+];
+
+/// The settings `query` finds, in section order, of those `offered`.
+fn find(query: &str, offered: impl Fn(Needs) -> bool) -> Vec<(Section, &'static str)> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(Section, &str)> = FINDABLE
+        .iter()
+        .filter(|(_, _, _, needs)| offered(*needs))
+        .filter(|(section, title, words, _)| [section.label(), title, words].iter().any(|text| text.to_lowercase().contains(&query)))
+        .map(|(section, title, _, _)| (*section, *title))
+        .collect();
+    found.sort_by_key(|(section, _)| Section::ALL.iter().position(|s| s == section));
+    found
 }
 
 impl App {
@@ -82,10 +142,32 @@ impl App {
         }
     }
 
+    /// Whether this source has what a setting needs.
+    fn offers(&self, needs: Needs) -> bool {
+        let features = self.features();
+        match needs {
+            Needs::Nothing => true,
+            Needs::Notify => notify::available() || self.prefs.notify_tracks,
+            Needs::Quality => features.quality,
+            Needs::Bans => features.ban,
+            Needs::Releases => features.releases,
+        }
+    }
+
     /// The Settings window, while open (call once per frame).
-    pub(in crate::ui) fn settings_window(&self, ctx: &egui::Context, acts: &mut Actions) {
+    pub(in crate::ui) fn settings_window(&self, ctx: &egui::Context, st: &Status, acts: &mut Actions) {
+        let query_id = egui::Id::unique("settings-query");
         if !self.show_settings {
+            // However it closed, it opens again on a section, not an old search.
+            ctx.data_mut(|d| d.remove::<String>(query_id));
             return;
+        }
+        let mut query = ctx.data(|d| d.get_temp::<String>(query_id)).unwrap_or_default();
+        let mut close = false;
+        // Esc while searching clears the search; another Esc closes Settings.
+        let cleared = !query.is_empty() && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if cleared {
+            query.clear();
         }
         let screen = ctx.content_rect();
         let width = WIDTH.min(screen.width() - 60.0);
@@ -96,121 +178,188 @@ impl App {
                 ui.label(RichText::new("Settings").font(ty::SECTION_TITLE.font()).color(colors().text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if widgets::icon_button(ui, Icon::Close, 14.0, colors().dim).on_hover_text("Close (Esc)").clicked() {
-                        acts.push(Action::ShowSettings(false));
+                        close = true;
                     }
                 });
             });
             ui.add_space(10.0);
+            let mut found = Vec::new();
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(NAV_WIDTH);
+                    widgets::text_field(ui, &mut query, "Search settings", false, None);
+                    found = find(&query, |needs| self.offers(needs));
+                    ui.add_space(8.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    let offered = |s: &Section| *s != Section::NotPlayed || self.features().ban;
-                    for section in Section::ALL.into_iter().filter(offered) {
-                        if widgets::sidebar_item(ui, section.label(), None, self.settings_section == section).clicked() {
-                            acts.push(Action::SettingsSection(section));
+                    let searching = !query.trim().is_empty();
+                    for section in Section::ALL {
+                        // While searching, how many settings each section has that match.
+                        let hits = found.iter().filter(|(s, _)| *s == section).count();
+                        let hint = (hits > 0).then(|| hits.to_string());
+                        let selected = !searching && self.settings_section == section;
+                        if widgets::sidebar_item(ui, section.label(), hint.as_deref(), selected).clicked() {
+                            self.open_section(section, acts);
+                            query.clear();
                         }
                     }
-                    ui.add_space(12.0);
-                    let version = format!("dust {}", env!("CARGO_PKG_VERSION"));
-                    ui.label(RichText::new(version).font(ty::CAPTION.font()).color(colors().faint));
                 });
                 let (line, _) = ui.allocate_exact_size(vec2(1.0, height), egui::Sense::hover());
                 ui.painter().vline(line.center().x, line.y_range(), egui::Stroke::new(1.0, colors().line));
-                ui.add_space(8.0);
+                ui.add_space(12.0);
                 ui.vertical(|ui| {
+                    let searching = !query.trim().is_empty();
                     egui::ScrollArea::vertical()
-                        .id_salt(("settings", self.settings_section))
+                        .id_salt(("settings", self.settings_section, searching))
                         .max_height(height)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            self.settings_section(ui, acts);
+                            if searching {
+                                self.search_results(ui, &found, &mut query, acts);
+                            } else {
+                                heading(ui, self.settings_section.label(), self.settings_section.about());
+                                self.settings_section(ui, st, acts);
+                            }
                         });
                 });
             });
         });
-        if modal.should_close() {
+        if close || (modal.should_close() && !cleared) {
             acts.push(Action::ShowSettings(false));
         }
+        ctx.data_mut(|d| d.insert_temp(query_id, query));
     }
 
-    fn settings_section(&self, ui: &mut Ui, acts: &mut Actions) {
-        // The section picked last, unless this source hasn't it.
-        let section = match self.settings_section {
-            Section::NotPlayed if !self.features().ban => Section::General,
-            section => section,
-        };
-        match section {
-            Section::General => self.appearance_picker(ui, acts),
-            Section::Playback => self.playback_settings(ui, acts),
+    /// Open `section`; Devices looks for speakers again, as ones that went missing
+    /// (sleep, a network change) turn up within a second or two.
+    fn open_section(&self, section: Section, acts: &mut Actions) {
+        acts.push(Action::SettingsSection(section));
+        if section == Section::Devices && self.switch_on(Switch::AirPlay) {
+            acts.push(Action::FindSpeakers);
+        }
+    }
+
+    /// What the search found, by section; picking one opens its section.
+    fn search_results(&self, ui: &mut Ui, found: &[(Section, &str)], query: &mut String, acts: &mut Actions) {
+        heading(ui, "Search", &format!("Settings matching “{}”", query.trim()));
+        if found.is_empty() {
+            note(ui, "Nothing matches. Try “sound”, “speaker” or “backup”.");
+            return;
+        }
+        let mut last = None;
+        for (section, title) in found {
+            if last != Some(*section) {
+                ui.add_space(6.0);
+                widgets::caption(ui, &section.label().to_uppercase());
+                last = Some(*section);
+            }
+            if widgets::menu_row(ui, None, title, None, false, colors().text).clicked() {
+                self.open_section(*section, acts);
+                query.clear();
+            }
+        }
+    }
+
+    fn settings_section(&self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
+        match self.settings_section {
+            Section::General => self.general_settings(ui, acts),
+            Section::Account => self.account_settings(ui, acts),
             Section::Sound => self.sound_settings(ui, acts),
-            Section::NotPlayed => self.not_played(ui, acts),
-            Section::Features => self.feature_switches(ui, acts),
-            Section::Sidebar => self.sidebar_switches(ui, acts),
+            Section::Features => {
+                self.feature_switches(ui, acts);
+                ui.add_space(14.0);
+                self.sidebar_switches(ui, acts);
+            }
+            Section::Devices => {
+                self.speaker_settings(ui, st, acts);
+                ui.add_space(14.0);
+                self.remote_settings(ui, acts);
+            }
             Section::Sync => self.sync_settings(ui, acts),
-            Section::Remote => self.remote_settings(ui, acts),
-            Section::Updates => {
-                widgets::caption(ui, "UPDATES");
-                let auto = self.updates.auto;
-                if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
-                    acts.push(Action::AutoUpdate(!auto));
-                }
-                let status = self.updates.status();
-                if widgets::menu_row(ui, Some(Icon::Refresh), "Check now", Some(&status), false, colors().text).clicked() {
-                    acts.push(Action::CheckForUpdates);
-                }
-            }
-            Section::Troubleshooting => {
-                widgets::caption(ui, "TROUBLESHOOTING");
-                let sub = Some("What happened with playback and AirPlay");
-                if widgets::menu_row(ui, None, "Show log file", sub, false, colors().text).clicked() {
-                    acts.push(Action::RevealLog);
-                }
-            }
+            Section::About => self.about_settings(ui, acts),
         }
     }
 
-    /// The tracks and artists kept out of Flow and mixes, each with a way back in.
-    fn not_played(&self, ui: &mut Ui, acts: &mut Actions) {
-        let banned = self.banned();
-        let (tracks, artists): (Vec<&BanEntry>, Vec<&BanEntry>) =
-            banned.entries().iter().partition(|e| matches!(e.what, crate::model::Ban::Track(_)));
-        for (caption, entries, none) in [
-            ("TRACKS", &tracks, "No tracks: right-click one → Don't play this track"),
-            ("ARTISTS", &artists, "No artists: an artist's page has Don't play"),
-        ] {
-            widgets::caption(ui, caption);
-            if entries.is_empty() {
-                note(ui, none);
-            }
-            for entry in entries {
-                banned_row(ui, entry, acts);
-            }
-            ui.add_space(10.0);
-        }
-        note(ui, "Flow, mixes and Crate radio leave these out; so does Deezer's own app, as it's the same list.");
-    }
-
-    /// Streaming quality (a server plays its files as they are) and listen reports.
-    fn playback_settings(&self, ui: &mut Ui, acts: &mut Actions) {
-        if self.features().quality {
-            self.quality_picker(ui, acts);
-            ui.add_space(12.0);
-        }
-        widgets::caption(ui, "LISTENING");
-        let (title, sub) = self.client.as_ref().map_or(("Report listens", ""), |c| c.listen_reports());
-        if widgets::switch_row(ui, title, Some(sub), self.prefs.report_listens, true).clicked() {
-            acts.push(Action::ToggleReportListens);
-        }
+    /// The appearance and notifications.
+    fn general_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        self.appearance_picker(ui, acts);
         // Shown while on even where they can't show (any more), so it can go off.
         if notify::available() || self.prefs.notify_tracks {
+            ui.add_space(14.0);
+            widgets::caption(ui, "NOTIFICATIONS");
             let blocked = notify::blocked().filter(|_| self.prefs.notify_tracks);
             let sub = blocked.unwrap_or("A notification for each new track while dust is out of sight");
             if widgets::switch_row(ui, "Notify on track change", Some(sub), self.prefs.notify_tracks, true).clicked() {
                 acts.push(Action::ToggleNotifyTracks);
             }
         }
+    }
+
+    /// Who is logged in where, the streaming quality (a server plays its files as
+    /// they are), listen reports, and what the account won't play.
+    fn account_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        let p = colors();
+        if let Some(client) = &self.client {
+            let deezer = client.id() == crate::deezer::ID;
+            info_row(ui, Some(if deezer { Icon::Streaming } else { Icon::Server }), &self.account_name(), &client.label());
+            let switchable = deezer && self.login.family.is_some();
+            if switchable && widgets::menu_row(ui, Some(Icon::Streaming), "Switch profile…", None, false, p.text).clicked() {
+                acts.push(Action::ShowSettings(false));
+                acts.push(Action::ChooseProfile);
+            }
+            if widgets::menu_row(ui, Some(Icon::LogOut), &client.log_out_label(), None, false, p.danger).clicked() {
+                acts.push(Action::ShowSettings(false));
+                acts.push(Action::LogOut);
+            }
+        }
+        if self.features().quality {
+            ui.add_space(14.0);
+            self.quality_picker(ui, acts);
+        }
+        ui.add_space(14.0);
+        widgets::caption(ui, "LISTENING");
+        let (title, sub) = self.client.as_ref().map_or(("Report listens", ""), |c| c.listen_reports());
+        if widgets::switch_row(ui, title, Some(sub), self.prefs.report_listens, true).clicked() {
+            acts.push(Action::ToggleReportListens);
+        }
+        if self.features().ban {
+            ui.add_space(14.0);
+            self.not_played(ui, acts);
+        }
+    }
+
+    /// The tracks or the artists kept out of Flow and mixes, each with a way back in.
+    fn not_played(&self, ui: &mut Ui, acts: &mut Actions) {
+        widgets::caption(ui, "NOT PLAYED");
+        let banned = self.banned();
+        let (tracks, artists): (Vec<&BanEntry>, Vec<&BanEntry>) = banned.entries().iter().partition(|e| matches!(e.what, Ban::Track(_)));
+        let id = ui.make_persistent_id("not-played-artists");
+        let mut show_artists = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if widgets::pill(ui, &format!("Tracks · {}", tracks.len()), None, !show_artists).clicked() {
+                show_artists = false;
+            }
+            if widgets::pill(ui, &format!("Artists · {}", artists.len()), None, show_artists).clicked() {
+                show_artists = true;
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(id, show_artists));
+        ui.add_space(6.0);
+        let (entries, none) = if show_artists {
+            (&artists, "No artists: an artist's page has Don't play")
+        } else {
+            (&tracks, "No tracks: right-click one → Don't play this track")
+        };
+        if entries.is_empty() {
+            note(ui, none);
+        }
+        for entry in entries {
+            banned_row(ui, entry, acts);
+        }
+        ui.add_space(6.0);
+        note(ui, "Flow, mixes and Crate radio leave these out; so does Deezer's own app, as it's the same list.");
     }
 
     /// The crossfade and the equalizer.
@@ -234,6 +383,8 @@ impl App {
             acts.push(Action::Eq(!on));
         }
         ui.add_space(6.0);
+        eq_curve(ui, &gains, on);
+        ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for (name, preset) in PRESETS {
@@ -258,6 +409,32 @@ impl App {
             }
         }
         note(ui, "Moving a band turns the equalizer on.");
+    }
+
+    /// Looking for AirPlay speakers, and while on, this computer and the speakers
+    /// found to play on.
+    fn speaker_settings(&self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
+        let p = colors();
+        widgets::caption(ui, "AIRPLAY SPEAKERS");
+        let on = self.switch_on(Switch::AirPlay);
+        if widgets::switch_row(ui, "Look for AirPlay speakers", Some("Speakers on this network to play on"), on, true).clicked() {
+            acts.push(Action::Switch(Switch::AirPlay, !on));
+        }
+        if !on {
+            return;
+        }
+        let local = st.output == Output::Local.name();
+        if widgets::menu_row(ui, Some(Icon::Computer), crate::ui::views::output_picker::LOCAL, None, local, p.text).clicked() && !local {
+            acts.push(Action::Output(Output::Local));
+        }
+        let (any_found, speakers) = self.playable_speakers();
+        for speaker in speakers {
+            let current = st.output == speaker.name;
+            if widgets::menu_row(ui, Some(Icon::Speaker), &speaker.name, Some(&speaker.kind()), current, p.text).clicked() && !current {
+                acts.push(Action::Output(Output::AirPlay(speaker)));
+            }
+        }
+        note(ui, if any_found { "Pick one to play on it, as in the AirPlay menu by the volume." } else { "Looking for speakers…" });
     }
 
     /// The phone remote: on or off, and while on, the QR code a phone scans.
@@ -305,20 +482,43 @@ impl App {
         note(ui, "Anyone with the code can control dust from this network, so keep it to your own phones.");
     }
 
-    /// The parts of dust that can be turned off.
+    /// The version, updates, the log and reporting a problem.
+    fn about_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        let p = colors();
+        info_row(ui, None, &format!("dust {}", env!("CARGO_PKG_VERSION")), "Free and open source, under the MIT licence");
+        ui.add_space(14.0);
+        widgets::caption(ui, "UPDATES");
+        let auto = self.updates.auto;
+        if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
+            acts.push(Action::AutoUpdate(!auto));
+        }
+        let status = self.updates.status();
+        if widgets::menu_row(ui, Some(Icon::Refresh), "Check now", Some(&status), false, p.text).clicked() {
+            acts.push(Action::CheckForUpdates);
+        }
+        ui.add_space(14.0);
+        widgets::caption(ui, "HELP");
+        let sub = Some("What happened with playback and AirPlay");
+        if widgets::menu_row(ui, None, "Show log file", sub, false, p.text).clicked() {
+            acts.push(Action::RevealLog);
+        }
+        let sub = Some("Opens dust's issues on GitHub; the log file helps");
+        if widgets::menu_row(ui, Some(Icon::External), "Report a problem", sub, false, p.text).clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES));
+        }
+    }
+
+    /// The parts of dust that can be turned off; one that's off says its data is kept.
     fn feature_switches(&self, ui: &mut Ui, acts: &mut Actions) {
         widgets::caption(ui, "FEATURES");
-        ui.label(
-            RichText::new("Turned off, a part is hidden everywhere; what it saved is kept.").font(ty::SMALL.font()).color(colors().faint),
-        );
-        ui.add_space(6.0);
-        let row = |ui: &mut Ui, acts: &mut Actions, switch: Switch, title: &str, sub: &str| {
+        let row = |ui: &mut Ui, acts: &mut Actions, switch: Switch, title: &str, sub: &str, keeps: bool| {
             let on = self.switch_on(switch);
+            let sub = if keeps && !on { "Off · what it saved is kept, and comes back with it" } else { sub };
             if widgets::switch_row(ui, title, Some(sub), on, true).clicked() {
                 acts.push(Action::Switch(switch, !on));
             }
         };
-        row(ui, acts, Switch::Crate, "Crate", "Save tracks, albums, artists and notes to check out later");
+        row(ui, acts, Switch::Crate, "Crate", "Save tracks, albums, artists and notes to check out later", true);
         if self.features().releases {
             let sub = "Albums, singles and EPs from artists you follow or play a lot go in your Crate as new";
             let on = self.prefs.release_alerts && self.prefs.crate_on;
@@ -327,10 +527,9 @@ impl App {
             }
         }
         let sub = "What you've heard: the history tab, new-to-you marks, shuffle that favours the unheard";
-        row(ui, acts, Switch::History, "Play history", sub);
-        row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button");
-        row(ui, acts, Switch::AirPlay, "AirPlay speakers", "Look for speakers on the network to play on");
-        row(ui, acts, Switch::Genres, "Artist genres", "Genre tags on artist pages, looked up on MusicBrainz");
+        row(ui, acts, Switch::History, "Play history", sub, true);
+        row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button", false);
+        row(ui, acts, Switch::Genres, "Artist genres", "Genre tags on artist pages, looked up on MusicBrainz", false);
     }
 
     /// Which pages the sidebar lists (Home and Search always).
@@ -373,6 +572,62 @@ impl App {
                 acts.push(Action::Quality(quality));
             }
         }
+    }
+}
+
+/// A section's title, and the line under it.
+fn heading(ui: &mut Ui, title: &str, about: &str) {
+    ui.label(RichText::new(title).font(ty::SECTION_TITLE.font()).color(colors().text));
+    note(ui, about);
+    ui.add_space(12.0);
+}
+
+/// A line that only says something: an optional icon, a title and a line under it.
+fn info_row(ui: &mut Ui, icon: Option<Icon>, title: &str, sub: &str) {
+    let p = colors();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+    let mut x = rect.left() + 10.0;
+    if let Some(icon) = icon {
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)), icon, p.dim);
+        x += 28.0;
+    }
+    let title = widgets::TextLine { text: title, style: ty::ITEM.strong(), color: p.text };
+    let sub = widgets::TextLine { text: sub, style: ty::SMALL, color: p.dim };
+    widgets::two_lines(ui.painter(), x, rect.center().y, rect.right() - x - 10.0, title, sub);
+}
+
+/// The equalizer's curve through its bands' gains, eased between them; faint while off.
+fn eq_curve(ui: &mut Ui, gains: &Gains, on: bool) {
+    const STEPS: usize = 64;
+    let p = colors();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CURVE_HEIGHT), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(radius::CONTROL), p.surface);
+    let inner = rect.shrink2(vec2(16.0, 12.0));
+    painter.hline(inner.x_range(), inner.center().y, Stroke::new(1.0, p.line));
+    debug_assert!(gains.len() > 1);
+    let last = (gains.len() - 1) as f32;
+    let y = |db: f32| inner.center().y - db / RANGE * inner.height() / 2.0;
+    // The gain at a point between two bands (`at` counts bands from 0), on a
+    // Catmull-Rom spline through them, so the curve flows as the sound does.
+    let band = |i: isize| gains[i.clamp(0, gains.len() as isize - 1) as usize];
+    let gain = |at: f32| {
+        let i = at.floor() as isize;
+        let t = at - i as f32;
+        let (p0, p1, p2, p3) = (band(i - 1), band(i), band(i + 1), band(i + 2));
+        let db = 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t + (3.0 * (p1 - p2) + p3 - p0) * t * t * t);
+        db.clamp(-RANGE, RANGE)
+    };
+    let points: Vec<_> = (0..=STEPS)
+        .map(|step| {
+            let along = step as f32 / STEPS as f32;
+            pos2(inner.left() + along * inner.width(), y(gain(along * last)))
+        })
+        .collect();
+    let color = if on { p.accent } else { p.faint };
+    painter.add(egui::Shape::line(points, Stroke::new(2.0, color)));
+    for (i, db) in gains.iter().enumerate() {
+        painter.circle_filled(pos2(inner.left() + i as f32 / last * inner.width(), y(*db)), 3.0, color);
     }
 }
 
@@ -457,5 +712,24 @@ pub fn reveal_log() {
     };
     if let Err(e) = opened {
         log_warn!("could not show {}: {e}", path.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_search_finds_settings_by_name_and_other_words() {
+        let all = |_| true;
+        assert!(find("  ", all).is_empty());
+        assert_eq!(find("eq", all), vec![(Section::Sound, "Equalizer")]);
+        assert_eq!(find("HomePod", all), vec![(Section::Devices, "Look for AirPlay speakers")]);
+        let sound: Vec<_> = find("sound", all).into_iter().map(|(s, _)| s).collect();
+        assert!(!sound.is_empty() && sound.iter().all(|s| *s == Section::Sound), "a section's name finds its settings");
+        assert!(find("ban", |needs| needs != Needs::Bans).is_empty(), "not offered: not found");
+        let found = find("e", all);
+        let order: Vec<_> = found.iter().map(|(s, _)| Section::ALL.iter().position(|x| x == s)).collect();
+        assert!(order.is_sorted(), "in section order");
     }
 }

@@ -860,7 +860,7 @@ impl eframe::App for App {
         self.toasts.show(&ctx, page);
         self.import_dialog(&ctx, &mut acts);
         self.playlist_dialog(&ctx, &mut acts);
-        self.settings_window(&ctx, &mut acts);
+        self.settings_window(&ctx, &st, &mut acts);
         self.server_dialog(&ctx, &mut acts);
         self.palette_window(&ctx, &st, &mut acts);
         self.apply(&ctx, acts);

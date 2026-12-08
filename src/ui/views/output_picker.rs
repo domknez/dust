@@ -10,6 +10,8 @@ use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 
 const BUTTON_HEIGHT: f32 = 30.0;
+/// What playing on this computer is called.
+pub const LOCAL: &str = if cfg!(target_os = "macos") { "This Mac's speakers" } else { "This computer's speakers" };
 const LABEL_MAX_WIDTH: f32 = 140.0;
 const MENU_WIDTH: f32 = 320.0;
 const ROW_HEIGHT: f32 = 58.0;
@@ -17,6 +19,14 @@ const ROW_HEIGHT: f32 = 58.0;
 const VOLUME_ROW: f32 = 30.0;
 
 impl App {
+    /// Whether any AirPlay speaker was found, and those dust can play on (not ones
+    /// it doesn't support or that want a password).
+    pub(in crate::ui) fn playable_speakers(&self) -> (bool, Vec<Device>) {
+        let found = self.discovery.as_ref().map(|d| d.devices()).unwrap_or_default();
+        let any = !found.is_empty();
+        (any, found.into_iter().filter(|d| d.supported && !d.password).collect())
+    }
+
     /// AirPlay icon opening the menu; while a speaker plays, an outlined lime button
     /// with its name.
     pub(in crate::ui) fn output_button(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
@@ -70,9 +80,7 @@ impl App {
     /// one playing is raised and carries the volume.
     fn output_menu(&mut self, ui: &mut Ui, st: &Status, remote: bool, acts: &mut Actions) -> Option<Output> {
         let p = colors();
-        let found = self.discovery.as_ref().map(|d| d.devices()).unwrap_or_default();
-        let none_found = found.is_empty();
-        let devices: Vec<Device> = found.into_iter().filter(|d| d.supported && !d.password).collect();
+        let (any_found, devices) = self.playable_speakers();
         ui.add_space(4.0);
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
         text_left(ui.painter(), pos2(head.left() + 8.0, head.center().y), "Play on", ty::SECTION_TITLE, p.text, head.width() - 100.0);
@@ -82,8 +90,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 4.0;
 
         let mut pick = None;
-        let local = if cfg!(target_os = "macos") { "This Mac's speakers" } else { "This computer's speakers" };
-        if self.output_row(ui, st, Output::Local.name(), local, !remote, acts) {
+        if self.output_row(ui, st, Output::Local.name(), LOCAL, !remote, acts) {
             pick = Some(Output::Local);
         }
         for device in devices {
@@ -91,7 +98,7 @@ impl App {
                 pick = Some(Output::AirPlay(device));
             }
         }
-        if none_found {
+        if !any_found {
             ui.add_space(4.0);
             ui.label(RichText::new("Looking for AirPlay speakers…").color(p.faint).font(ty::SMALL.font()));
         }

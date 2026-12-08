@@ -24,7 +24,7 @@ const MAX_COVER: u64 = 4 * 1024 * 1024;
 const PAGE: &str = include_str!("page.html");
 const LOCKED: &str = "<!doctype html><meta name=viewport content=\"width=device-width\"><title>dust</title>\
     <body style=\"font:17px -apple-system,system-ui,sans-serif;background:#1e1f22;color:#d8d8dc;padding:2em\">\
-    <h2>dust</h2><p>Scan the QR code in dust's Settings → Phone remote to use this phone as a remote.</p>";
+    <h2>dust</h2><p>Scan the QR code in dust's Settings → Devices → Phone remote to use this phone as a remote.</p>";
 
 pub struct Request {
     pub method: String,

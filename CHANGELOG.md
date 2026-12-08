@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Settings, rearranged into seven sections: *General*, *Account* (who's logged in,
+  streaming quality, listen reports, *Not played*), *Sound*, *Features & sidebar*,
+  *Devices* (AirPlay speakers, picked right there, and the phone remote),
+  *Crate & history* and *About* (updates, the log, *Report a problem*)
+- A search box in Settings finds a setting by its name or other words for it ("eq",
+  "scrobble", "speaker")
+- The equalizer shows its curve; a feature that's off says what it saved is kept
+
 ## 0.41.0 (2026-12-08)
 
 - Don't play this: right-click a track (or use the player bar's ⋯ menu or `⌘K`) to

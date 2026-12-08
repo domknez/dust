@@ -1,4 +1,4 @@
-//! Settings → *Crate and history*: keep them on this computer or sync them through a
+//! Settings → *Crate & history*: keep them on this computer or sync them through a
 //! folder, see how syncing goes, export the Crate and bring back a daily backup.
 //! The work behind it (checking the folder, the daily backup) is here too.
 
@@ -146,10 +146,10 @@ impl App {
         self.toasts.info(ctx, format!("Your Crate is back as it was on {day}"));
     }
 
-    /// The *Crate and history* section of Settings.
+    /// The *Crate & history* section of Settings.
     pub(in crate::ui) fn sync_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         let p = colors();
-        widgets::caption(ui, "CRATE AND HISTORY");
+        widgets::caption(ui, "WHERE IT'S KEPT");
         let syncing = self.prefs.sync_folder.clone();
         let open_id = ui.make_persistent_id("sync-places-open");
         let mut places_open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) || syncing.is_some();

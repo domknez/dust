@@ -75,8 +75,8 @@ and *Connect a Navidrome server*.
 - **Don't play this** (Deezer): right-click a track, or the player bar's ⋯ menu, to
   keep the track or its artist out of Flow, mixes and Crate radio (an artist's page
   has a *Don't play* button too). It's Deezer's own "Don't recommend", so its apps
-  skip them as well. Settings → *Not played* lists them, with *Play again* for each
-- **Phone remote:** turn it on in Settings → *Phone remote* and scan the QR code: the
+  skip them as well. Settings → *Account* → *Not played* lists them, with *Play again* for each
+- **Phone remote:** turn it on in Settings → *Devices* → *Phone remote* and scan the QR code: the
   phone's browser shows what's playing and controls dust on the same network (play,
   skip, seek, volume, up next, the speaker, Flow and its moods, like and don't play).
   No app to install; add the page to the home screen. Only phones that scanned the
@@ -97,7 +97,7 @@ and *Connect a Navidrome server*.
   new) lists everything with filters and shows one entry in full: play it, add it to a
   playlist, open the album or artist, search for a note or for something saved on the
   other source, and keep a note on it
-- **Crate and history on every computer:** Settings → *Crate and history* keeps them
+- **Crate and history on every computer:** Settings → *Crate & history* keeps them
   on this computer only, or syncs them through a folder: dust finds iCloud Drive,
   Dropbox, Syncthing, Google Drive and OneDrive, or takes any folder's path. Each
   computer writes its own file in `<folder>/dust/` and reads everyone's, so two never
@@ -156,7 +156,7 @@ and *Connect a Navidrome server*.
 - **Media keys and Now Playing:** keyboard and headset media keys, plus the system's
   Now Playing controls with cover art (macOS Control Center, Windows media overlay,
   Linux MPRIS)
-- **Track notifications** (macOS and Linux, off by default): Settings → Playback →
+- **Track notifications** (macOS and Linux, off by default): Settings → General →
   *Notify on track change* shows each new track's title, artist and album while dust is
   in the background
 - **Mini player**: a borderless always-on-top strip with cover, title, artist and the
@@ -193,7 +193,7 @@ and *Connect a Navidrome server*.
   artists like the ones you listen to
 - **New releases in your Crate:** twice a day dust looks through the artists you follow
   and the ones you've played most lately; a new album, single or EP goes in the Crate
-  as new, with a toast. Settings → Features → *New releases to the Crate* turns it off
+  as new, with a toast. Settings → *Features & sidebar* → *New releases to the Crate* turns it off
 - **Track mixes from any track:** right-click a track → *Start track mix* plays songs
   like it, starting with it
 - **Plays more of the catalogue:** when a track isn't licensed in your region, dust uses
@@ -304,24 +304,27 @@ OS keychain; **Disconnect from Navidrome** in the account menu removes them.
 
 ## Settings
 
-Click your name at the bottom of the sidebar (or `⌘,`). Settings has a list of
-sections on the left:
+Click your name at the bottom of the sidebar (or `⌘,`). Settings has a search box
+(it finds a setting by its name or other words for it: "eq", "scrobble", "speaker") and
+a list of sections on the left:
 
-- **General:** appearance: System, Dark or Light
-- **Playback:** streaming quality (Deezer: MP3 128, MP3 320 or FLAC) and listening
-  reports: *Share listening with Deezer* (history, Flow and Last.fm scrobbling) or
-  *Report plays to the server*, for the source in use (on by default)
-- **Features:** turn off the parts of dust you don't use: the **Crate** (with new
-  releases going in it), the **play history** (no plays recorded; the history tab,
-  the new-to-you marks go too), **lyrics** and
-  **AirPlay** (no looking for speakers on the network) and **artist genres** (no
-  MusicBrainz lookups). Turned off, a part is hidden
-  everywhere: sidebar, panel tabs, menus, shortcuts and the command palette. What it
-  saved is kept and comes back when it's turned on again
-- **Sidebar:** which pages the sidebar lists (Home and Search always)
-- **Crate and history:** keep them on this computer or sync them through a folder
-- **Updates:** check automatically (on by default), or check now
-- **Troubleshooting:** show the log file
+- **General:** appearance (System, Dark or Light) and track notifications
+- **Account:** who's logged in where (with *Switch profile* and log out), streaming
+  quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
+  Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for
+  the source in use (on by default), and on Deezer *Not played*
+- **Sound:** crossfade and the equalizer, with its curve
+- **Features & sidebar:** turn off the parts of dust you don't use: the **Crate** (with
+  new releases going in it), the **play history** (no plays recorded; the history tab,
+  the new-to-you marks go too), **lyrics** and **artist genres** (no MusicBrainz
+  lookups). Turned off, a part is hidden everywhere: sidebar, panel tabs, menus,
+  shortcuts and the command palette. What it saved is kept and comes back when it's
+  turned on again. Below them, which pages the sidebar lists (Home and Search always)
+- **Devices:** **AirPlay** (off: no looking for speakers on the network; on: the
+  speakers found, click one to play on it) and the phone remote
+- **Crate & history:** keep them on this computer or sync them through a folder
+- **About:** the version, checking for updates automatically (on by default) or now,
+  the log file and *Report a problem*
 
 dust also remembers your **volume** and your **speaker**: the last AirPlay speaker you
 picked is selected again automatically once it appears on the network (it only connects
@@ -338,7 +341,7 @@ Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidro
 for the server) and comes back paused when dust starts.
 
 dust keeps a log of playback and AirPlay events (tracks opened and how long that took,
-speaker connections, flushes, packet stats) for troubleshooting: Settings → **Show
+speaker connections, flushes, packet stats) for troubleshooting: Settings → About → **Show
 log file**. It lives in `~/Library/Logs/dust/dust.log` on macOS,
 `%LOCALAPPDATA%\dust\dust.log` on Windows and `~/.local/state/dust/dust.log` on Linux,
 stays on your computer and is started over beyond 5 MB (the previous one is kept as
@@ -357,7 +360,7 @@ dust reports what you listen to the source it came from, and nowhere else:
   scrobbles to Last.fm and ListenBrainz if you linked them in its settings — don't also
   scrobble elsewhere, or plays count twice.
 
-Turn it off in Settings (*Share listening with Deezer* / *Report plays to the server*).
+Turn it off in Settings → *Account* (*Share listening with Deezer* / *Report plays to the server*).
 
 ## AirPlay
 
