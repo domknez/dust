@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.0 (2026-12-08)
+
 - Settings, rearranged into seven sections: *General*, *Account* (who's logged in,
   streaming quality, listen reports, *Not played*), *Sound*, *Features & sidebar*,
   *Devices* (AirPlay speakers, picked right there, and the phone remote),
