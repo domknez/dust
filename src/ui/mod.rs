@@ -45,6 +45,7 @@ mod playlist_edit;
 mod playlist_file;
 mod plays;
 mod release_watch;
+mod remote;
 mod selection;
 mod shortcuts;
 mod sources;

@@ -39,12 +39,13 @@ pub enum Section {
     Features,
     Sidebar,
     Sync,
+    Remote,
     Updates,
     Troubleshooting,
 }
 
 impl Section {
-    const ALL: [Section; 9] = [
+    const ALL: [Section; 10] = [
         Section::General,
         Section::Playback,
         Section::Sound,
@@ -52,6 +53,7 @@ impl Section {
         Section::Features,
         Section::Sidebar,
         Section::Sync,
+        Section::Remote,
         Section::Updates,
         Section::Troubleshooting,
     ];
@@ -65,6 +67,7 @@ impl Section {
             Section::Features => "Features",
             Section::Sidebar => "Sidebar",
             Section::Sync => "Crate and history",
+            Section::Remote => "Phone remote",
             Section::Updates => "Updates",
             Section::Troubleshooting => "Troubleshooting",
         }
@@ -146,6 +149,7 @@ impl App {
             Section::Features => self.feature_switches(ui, acts),
             Section::Sidebar => self.sidebar_switches(ui, acts),
             Section::Sync => self.sync_settings(ui, acts),
+            Section::Remote => self.remote_settings(ui, acts),
             Section::Updates => {
                 widgets::caption(ui, "UPDATES");
                 let auto = self.updates.auto;
@@ -254,6 +258,51 @@ impl App {
             }
         }
         note(ui, "Moving a band turns the equalizer on.");
+    }
+
+    /// The phone remote: on or off, and while on, the QR code a phone scans.
+    fn remote_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        widgets::caption(ui, "PHONE REMOTE");
+        let on = self.prefs.remote_on;
+        let sub = Some("Control dust from a phone's browser on this network");
+        if widgets::switch_row(ui, "Phone remote", sub, on, true).clicked() {
+            acts.push(Action::Remote(!on));
+        }
+        let Some(state) = &self.remote else {
+            if on {
+                note(ui, "It couldn't start; turn it off and on to try again.");
+            }
+            return;
+        };
+        ui.add_space(12.0);
+        let Some(url) = state.remote.url() else {
+            note(ui, "This computer isn't on a network.");
+            return;
+        };
+        ui.horizontal_top(|ui| {
+            qr_code(ui, &url, 172.0);
+            ui.add_space(14.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Scan it with the phone's camera").font(ty::BODY.font()).color(colors().text));
+                note(ui, "The phone stays let in: add the page to its home screen to keep it at hand.");
+                ui.add_space(10.0);
+                let shown = url.split("/?").next().unwrap_or(&url);
+                ui.label(RichText::new(shown).font(ty::META.font()).color(colors().dim));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.link(RichText::new("Copy link").font(ty::SMALL.font()).color(colors().dim)).clicked() {
+                        ui.ctx().copy_text(url.clone());
+                    }
+                    ui.add_space(10.0);
+                    let lock = ui.link(RichText::new("Lock out phones").font(ty::SMALL.font()).color(colors().danger));
+                    if lock.on_hover_text("A new code: phones let in so far have to scan it again").clicked() {
+                        acts.push(Action::NewRemoteKey);
+                    }
+                });
+            });
+        });
+        ui.add_space(10.0);
+        note(ui, "Anyone with the code can control dust from this network, so keep it to your own phones.");
     }
 
     /// The parts of dust that can be turned off.
@@ -365,6 +414,29 @@ fn banned_row(ui: &mut Ui, entry: &BanEntry, acts: &mut Actions) {
             });
         });
     });
+}
+
+/// `text` as a QR code `size` px square, dark on light (as a camera wants it) with
+/// the quiet border it needs.
+fn qr_code(ui: &mut Ui, text: &str, size: f32) {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let Ok(qr) = QrCode::encode_text(text, QrCodeEcc::Medium) else { return };
+    const BORDER: i32 = 3;
+    let modules = qr.size() + 2 * BORDER;
+    let cell = size / modules as f32;
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::CornerRadius::same(6), egui::Color32::from_rgb(0xec, 0xec, 0xe8));
+    let dark = egui::Color32::from_rgb(0x16, 0x17, 0x18);
+    for y in 0..qr.size() {
+        for x in 0..qr.size() {
+            if qr.get_module(x, y) {
+                let min = rect.min + vec2((x + BORDER) as f32 * cell, (y + BORDER) as f32 * cell);
+                // A hair over a cell, so no seams show between neighbours.
+                painter.rect_filled(egui::Rect::from_min_size(min, vec2(cell + 0.3, cell + 0.3)), 0.0, dark);
+            }
+        }
+    }
 }
 
 /// A line of small print under a setting.

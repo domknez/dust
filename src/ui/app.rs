@@ -177,6 +177,8 @@ pub struct App {
     pub(super) covers: Covers,
     pub(super) logo: egui::TextureHandle,
     remote_control: Option<dacp::Server>,
+    /// The phone remote, while it's on.
+    pub(super) remote: Option<super::remote::RemoteState>,
     now_playing: Option<NowPlaying>,
     /// The track last told in a notification.
     track_notices: super::notify::TrackNotices,
@@ -210,6 +212,7 @@ impl App {
             app.start_discovery(ctx);
         }
         app.remote_control = start_remote_control(app.player.clone());
+        app.apply_remote(ctx);
         app.now_playing = NowPlaying::start(cc, app.player.clone());
         super::notify::probe();
         if app.prefs.notify_tracks {
@@ -273,6 +276,7 @@ impl App {
             covers: Covers::new(ctx),
             logo: crate::icon::logo_texture(ctx),
             remote_control: None,
+            remote: None,
             now_playing: None,
             track_notices: Default::default(),
             toasts: Toasts::default(),
@@ -765,6 +769,7 @@ impl App {
             np.update(&self.covers, &st);
         }
         self.notify_new_track(ctx, &st);
+        self.remote_tick(&st);
         // Also in the mini player, so an error doesn't show late, once back.
         self.toasts.player_error(ctx, st.error.as_deref());
         self.status = Some(st);

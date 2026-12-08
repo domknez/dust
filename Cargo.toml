@@ -36,6 +36,7 @@ thiserror = "2"
 # Local days and times in the play history.
 jiff = "0.2"
 unicode-normalization = "0.1.26"
+qrcodegen = "1.8.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

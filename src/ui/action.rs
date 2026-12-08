@@ -128,6 +128,10 @@ pub enum Action {
     ToggleReportListens,
     /// Notifications of new tracks while dust is in the background.
     ToggleNotifyTracks,
+    /// Turn the phone remote on or off.
+    Remote(bool),
+    /// Lock out the phones let in so far: they scan the QR code again.
+    NewRemoteKey,
     /// New releases go in the Crate, or not.
     ReleaseAlerts(bool),
     /// Turn a part of dust on or off.
@@ -293,6 +297,8 @@ impl App {
             Action::Appearance(appearance) => self.set_appearance(appearance),
             Action::ToggleReportListens => self.toggle_report_listens(),
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),
+            Action::Remote(on) => self.set_remote(ctx, on),
+            Action::NewRemoteKey => self.new_remote_key(),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
             Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),
             Action::AutoUpdate(on) => {

@@ -7,6 +7,10 @@
   *Don't play* button. It's Deezer's own "Don't recommend", so Deezer's apps leave
   them out too; the track playing is skipped at once. Settings → *Not played* lists
   them, each with *Play again*
+- Phone remote: Settings → *Phone remote* shows a QR code; scan it and the phone's
+  browser controls dust on the same network: what's playing, play/pause, skip, seek,
+  volume, up next, the speaker, Flow and its moods, like and don't play. Only phones
+  that scanned the code get in, and *Lock out phones* makes a new one
 
 ## 0.40.0 (2026-12-03)
 

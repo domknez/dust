@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="dust">
+<meta name="theme-color" content="#161718">
+<title>dust</title>
+<style>
+  :root {
+    --bg: #161718; --surface: #1c1d1f; --hover: #232427; --line: #2a2c2f;
+    --text: #e6e6e3; --dim: #9c9ea3; --faint: #757880;
+    --accent: #c6f36b; --on-accent: #1a1f0a; --danger: #f2704c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+    max-width: 520px; margin: 0 auto; user-select: none; -webkit-user-select: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  svg { display: block; }
+
+  #offline { display: none; background: var(--surface); color: var(--danger); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+  body.offline #offline { display: block; }
+
+  .cover { width: 100%; aspect-ratio: 1; border-radius: 12px; background: var(--surface);
+    border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: none; }
+  .cover.has img { display: block; }
+  .cover.has .note { display: none; }
+  .note { color: var(--faint); }
+
+  .head { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+  .titles { flex: 1; min-width: 0; }
+  .title { font-size: 21px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artist { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; color: var(--dim); }
+  .icon-btn:active { background: var(--hover); }
+  .icon-btn.on { color: var(--accent); }
+  .icon-btn[hidden] { display: none; }
+
+  .bar { margin-top: 16px; height: 28px; display: flex; align-items: center; touch-action: none; }
+  .track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--line); }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px; background: var(--text); }
+  .times { display: flex; justify-content: space-between; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  .controls { display: flex; justify-content: center; align-items: center; gap: 34px; margin: 10px 0 8px; }
+  .controls .icon-btn { width: 56px; height: 56px; border-radius: 28px; color: var(--text); }
+  .play { width: 72px !important; height: 72px !important; border-radius: 36px !important;
+    background: var(--accent); color: var(--on-accent) !important; }
+  .play:active { filter: brightness(.9); }
+
+  .volume { display: flex; align-items: center; gap: 12px; color: var(--dim); margin: 8px 0 20px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 28px; background: none; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px;
+    border-radius: 10px; background: var(--text); border: 0; }
+  input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 10px; background: var(--text); border: 0; }
+
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  .tab { padding: 10px 12px; color: var(--dim); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: var(--text); border-color: var(--accent); }
+  .list { padding: 6px 0; }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 8px; border-radius: 8px; }
+  .row:active { background: var(--hover); }
+  .row .main { flex: 1; min-width: 0; }
+  .row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .s { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.on .t { color: var(--accent); }
+  .empty { color: var(--faint); padding: 14px 8px; }
+
+  .sheet-bg { position: fixed; inset: 0; background: rgba(10, 11, 12, .6); display: none; align-items: flex-end; justify-content: center; }
+  .sheet-bg.open { display: flex; }
+  .sheet { width: 100%; max-width: 520px; background: var(--surface); border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0; padding: 10px 12px max(16px, env(safe-area-inset-bottom)); }
+  .sheet .row { padding: 15px 10px; }
+  .sheet .danger { color: var(--danger); }
+  .sheet .cancel { color: var(--dim); justify-content: center; }
+</style>
+</head>
+<body>
+<div id="offline">dust isn't reachable. Is it running, on this network?</div>
+
+<div class="cover" id="cover"><img id="art" alt="" onerror="this.removeAttribute('src'); this.parentNode.classList.remove('has')"><span class="note" id="idle">Nothing playing</span></div>
+
+<div class="head">
+  <div class="titles">
+    <div class="title" id="title">&nbsp;</div>
+    <div class="artist" id="artist">&nbsp;</div>
+  </div>
+  <button class="icon-btn" id="like" aria-label="Like" hidden>
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path id="heart" d="M12 20s-7.5-4.6-9.3-9.2C1.4 7.4 3.6 4 7 4c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8C19.5 15.4 12 20 12 20z"/></svg>
+  </button>
+  <button class="icon-btn" id="ban" aria-label="Don't play" hidden>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>
+  </button>
+</div>
+
+<div class="bar" id="bar"><div class="track"><div class="fill" id="fill"></div></div></div>
+<div class="times"><span id="at">0:00</span><span id="length">0:00</span></div>
+
+<div class="controls">
+  <button class="icon-btn" id="prev" aria-label="Previous">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
+  </button>
+  <button class="icon-btn play" id="toggle" aria-label="Play or pause">
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path id="toggle-icon" d="M7 4l13 8-13 8z"/></svg>
+  </button>
+  <button class="icon-btn" id="next" aria-label="Next">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+  </button>
+</div>
+
+<div class="volume">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg>
+  <input type="range" id="volume" min="0" max="1" step="0.01" value="0.5" aria-label="Volume">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 010 6M18.5 6.5a7.5 7.5 0 010 11"/></svg>
+</div>
+
+<div class="tabs">
+  <button class="tab on" data-tab="queue">Up next</button>
+  <button class="tab" data-tab="speakers">Play on</button>
+  <button class="tab" data-tab="flow" id="flow-tab">Flow</button>
+</div>
+<div class="list" id="list"></div>
+
+<div class="sheet-bg" id="sheet">
+  <div class="sheet">
+    <button class="row danger" id="ban-track">Don't play this track</button>
+    <button class="row danger" id="ban-artist">Don't play this artist</button>
+    <button class="row cancel" id="ban-cancel">Cancel</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const PLAY = "M7 4l13 8-13 8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
+let state = null, tab = "queue", seenAt = 0, dragging = false, volumeHeld = 0;
+
+function time(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const m = Math.floor(s / 60), r = String(s % 60).padStart(2, "0");
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${r}` : `${m}:${r}`;
+}
+
+async function send(command) {
+  try {
+    await fetch("/api/cmd", { method: "POST", headers: { "Content-Type": "application/json", "X-Dust": "1" }, body: JSON.stringify(command) });
+  } catch (e) { /* the next poll shows dust as unreachable */ }
+  setTimeout(poll, 150);
+}
+
+// Where the track is now: the last state's position, moved on while it plays.
+function position() {
+  if (!state) return 0;
+  const moved = state.state === "playing" ? (performance.now() - seenAt) / 1000 * (state.speed || 1) : 0;
+  return Math.min(state.position + moved, state.track ? state.track.duration || Infinity : 0);
+}
+
+function drawProgress() {
+  const length = state && state.track ? state.track.duration : 0;
+  const at = position();
+  if (!dragging) $("fill").style.width = length ? `${Math.min(100, at / length * 100)}%` : "0";
+  $("at").textContent = time(at);
+  $("length").textContent = time(length);
+}
+
+function row(title, sub, on, act) {
+  const b = document.createElement("button");
+  b.className = "row" + (on ? " on" : "");
+  const main = document.createElement("div");
+  main.className = "main";
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = title;
+  main.appendChild(t);
+  if (sub) {
+    const s = document.createElement("div");
+    s.className = "s";
+    s.textContent = sub;
+    main.appendChild(s);
+  }
+  b.appendChild(main);
+  b.onclick = act;
+  return b;
+}
+
+function drawList() {
+  const list = $("list");
+  list.replaceChildren();
+  if (!state) return;
+  let rows = [];
+  if (tab === "queue") {
+    rows = state.upcoming.map(t => row(t.title, t.artist, false, () => send({ do: "jump", index: t.index })));
+    if (!rows.length) list.innerHTML = '<div class="empty">Nothing up next</div>';
+  } else if (tab === "speakers") {
+    rows = state.speakers.map(name => row(name, "", name === state.speaker, () => send({ do: "speaker", name })));
+  } else {
+    rows = [row(state.endless, "", false, () => send({ do: "flow", tuning: "" }))]
+      .concat(state.moods.map(m => row(m.title, "", false, () => send({ do: "flow", tuning: m.tuning }))));
+  }
+  rows.forEach(r => list.appendChild(r));
+}
+
+let shownList = "";
+function draw() {
+  const t = state.track;
+  $("title").textContent = t ? t.title : "Nothing playing";
+  $("artist").textContent = t ? [t.artist, t.album].filter(Boolean).join(" · ") : " ";
+  $("toggle-icon").setAttribute("d", state.state === "playing" || state.state === "loading" ? PAUSE : PLAY);
+  const cover = $("cover"), art = $("art");
+  if (t && t.cover) {
+    // Not there yet (a track just started) fails, and is asked for again here.
+    if (art.getAttribute("src") !== t.cover) art.src = t.cover;
+    if (art.getAttribute("src")) cover.classList.add("has");
+  } else {
+    cover.classList.remove("has");
+    art.removeAttribute("src");
+  }
+  $("like").hidden = !(t && state.can.like && !t.episode);
+  $("like").classList.toggle("on", !!(t && t.liked));
+  $("heart").setAttribute("fill", t && t.liked ? "currentColor" : "none");
+  $("ban").hidden = !(t && state.can.ban && !t.episode);
+  if (performance.now() > volumeHeld) $("volume").value = state.volume;
+  $("flow-tab").textContent = state.endless || "Flow";
+  // Rebuilt only when it changed, so a list being scrolled stays put.
+  const key = JSON.stringify([tab, state.upcoming, state.speakers, state.speaker, state.moods, state.endless]);
+  if (key !== shownList) {
+    shownList = key;
+    drawList();
+  }
+  drawProgress();
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (r.status === 403) { location.reload(); return; }
+    if (!r.ok) throw new Error(r.status);
+    state = await r.json();
+    seenAt = performance.now();
+    document.body.classList.remove("offline");
+    draw();
+  } catch (e) {
+    document.body.classList.add("offline");
+  }
+}
+
+$("toggle").onclick = () => send({ do: "toggle" });
+$("prev").onclick = () => send({ do: "prev" });
+$("next").onclick = () => send({ do: "next" });
+$("like").onclick = () => state && state.track && send({ do: "like", id: state.track.id, on: !state.track.liked });
+$("ban").onclick = () => $("sheet").classList.add("open");
+const closeSheet = () => $("sheet").classList.remove("open");
+$("ban-cancel").onclick = closeSheet;
+$("sheet").onclick = e => { if (e.target === $("sheet")) closeSheet(); };
+$("ban-track").onclick = () => { closeSheet(); state && state.track && send({ do: "ban", id: state.track.id, artist: false }); };
+$("ban-artist").onclick = () => { closeSheet(); state && state.track && send({ do: "ban", id: state.track.id, artist: true }); };
+
+let volumeTimer = 0;
+$("volume").oninput = e => {
+  volumeHeld = performance.now() + 1500;
+  clearTimeout(volumeTimer);
+  volumeTimer = setTimeout(() => send({ do: "volume", to: Number(e.target.value) }), 60);
+};
+
+// Drag or tap the bar to seek.
+const bar = $("bar");
+function seekAt(e) {
+  const r = bar.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  $("fill").style.width = `${f * 100}%`;
+  return f;
+}
+bar.onpointerdown = e => {
+  if (!state || !state.track || !state.track.duration) return;
+  dragging = true;
+  bar.setPointerCapture(e.pointerId);
+  seekAt(e);
+};
+bar.onpointermove = e => { if (dragging) seekAt(e); };
+bar.onpointerup = e => {
+  if (!dragging) return;
+  dragging = false;
+  const to = seekAt(e) * state.track.duration;
+  state.position = to;
+  seenAt = performance.now();
+  send({ do: "seek", to });
+};
+bar.onpointercancel = () => { dragging = false; };
+
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll(".tab").forEach(o => o.classList.toggle("on", o === b));
+  shownList = "";
+  if (state) draw();
+});
+
+poll();
+setInterval(poll, 1000);
+setInterval(() => { if (state) drawProgress(); }, 250);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>

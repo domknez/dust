@@ -76,6 +76,12 @@ and *Connect a Navidrome server*.
   keep the track or its artist out of Flow, mixes and Crate radio (an artist's page
   has a *Don't play* button too). It's Deezer's own "Don't recommend", so its apps
   skip them as well. Settings → *Not played* lists them, with *Play again* for each
+- **Phone remote:** turn it on in Settings → *Phone remote* and scan the QR code: the
+  phone's browser shows what's playing and controls dust on the same network (play,
+  skip, seek, volume, up next, the speaker, Flow and its moods, like and don't play).
+  No app to install; add the page to the home screen. Only phones that scanned the
+  code get in (it's kept in a cookie), and *Lock out phones* makes a new code. The
+  page is plain HTTP, so use it on a network you trust (at home, not on open Wi-Fi)
 - **Seeking** on a waveform-style progress bar
 - **Lyrics:** the lyrics button in the player bar opens the playing track's lyrics as a
   page of their own (Back, `Esc` or the button again returns), with the queue still

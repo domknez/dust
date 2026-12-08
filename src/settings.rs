@@ -71,6 +71,13 @@ pub struct Prefs {
     pub notify_tracks: bool,
     /// "Show all" search results as a list rather than a grid of cards.
     pub results_list: bool,
+    /// The phone remote: a page on the local network that controls dust.
+    pub remote_on: bool,
+    /// What a phone needs to get in (from the QR code); made when the remote is
+    /// first turned on, and anew to lock out every phone let in before.
+    pub remote_key: String,
+    /// The port the remote's page is on, kept so a phone's bookmark keeps working.
+    pub remote_port: u16,
     /// Sidebar pages turned off, by [`crate::ui::Page`] key.
     pub hidden_pages: Vec<String>,
     /// Playlists tracks were last added to, the latest first: "Add to playlist"
@@ -123,6 +130,9 @@ impl Prefs {
             genres: get("genres") != Some("false"),
             notify_tracks: get("notify_tracks") == Some("true"),
             results_list: get("results") == Some("list"),
+            remote_on: get("remote") == Some("true"),
+            remote_key: get("remote_key").unwrap_or_default().to_string(),
+            remote_port: get("remote_port").and_then(|v| v.parse().ok()).filter(|&p| p >= 1024).unwrap_or(REMOTE_PORT),
             hidden_pages: get("hidden_pages")
                 .map(|k| k.split(',').filter(|k| !k.is_empty()).map(str::to_string).collect())
                 .unwrap_or_default(),
@@ -160,7 +170,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 26] {
+    fn values(&self) -> [(&'static str, String); 29] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -185,6 +195,9 @@ impl Prefs {
             ("genres", flag(self.genres)),
             ("notify_tracks", flag(self.notify_tracks)),
             ("results", if self.results_list { "list" } else { "grid" }.into()),
+            ("remote", flag(self.remote_on)),
+            ("remote_key", self.remote_key.clone()),
+            ("remote_port", self.remote_port.to_string()),
             ("hidden_pages", self.hidden_pages.join(",")),
             ("recent_playlists", self.recent_playlists.iter().map(PlaylistId::as_str).collect::<Vec<_>>().join(",")),
             ("sync_folder", self.sync_folder.as_ref().map(|f| f.display().to_string()).unwrap_or_default()),
@@ -192,6 +205,9 @@ impl Prefs {
         ]
     }
 }
+
+/// The phone remote's port unless it was taken (then another is kept).
+pub const REMOTE_PORT: u16 = 47_800;
 
 /// The longest crossfade, seconds.
 pub const MAX_CROSSFADE: u8 = 12;
@@ -233,7 +249,8 @@ mod tests {
 
     /// A file as dust writes it.
     const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
-                         notify_tracks=true\noutput=Kitchen\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nrepeat=all\n\
+                         notify_tracks=true\noutput=Kitchen\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
+                         remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
                          sync_folder=/Users/me/Dropbox\ntheme=dark\nvolume=0.250\n";
 
@@ -252,6 +269,7 @@ mod tests {
         assert_eq!((p.crossfade, p.eq_on, p.eq, p.podcast_speed), (6, true, [4.0, 0.0, -1.5, 0.0, 2.0], 1.5));
         assert_eq!(p.recent_playlists, [PlaylistId::new("12"), PlaylistId::new("ab-3")]);
         assert_eq!((p.sync_folder.as_deref(), p.device.as_str()), (Some(Path::new("/Users/me/Dropbox")), "Air-3f2a"));
+        assert_eq!((p.remote_on, p.remote_key.as_str(), p.remote_port), (true, "5f0c9e2a7b114d3e8a6f0b9c2d4e6f81", 47801));
     }
 
     #[test]
@@ -266,7 +284,7 @@ mod tests {
 
     #[test]
     fn missing_or_odd_values_get_defaults() {
-        let p = Prefs::parse("quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nsomething else\n");
+        let p = Prefs::parse("quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nremote_port=80\nsomething else\n");
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
@@ -281,6 +299,7 @@ mod tests {
         assert!(!p.eq_on && p.eq == [0.0; 5], "no equalizer until asked for, and a broken one is flat");
         assert_eq!(p.podcast_speed, 1.0);
         assert!(p.sync_folder.is_none() && p.device.is_empty());
+        assert!(!p.remote_on && p.remote_key.is_empty() && p.remote_port == REMOTE_PORT, "no remote until asked for");
         assert!(
             p.crate_on && p.history_on && p.lyrics && p.airplay && p.genres && p.hidden_pages.is_empty(),
             "every part of dust is on at first"

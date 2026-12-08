@@ -1,0 +1,191 @@
+//! The app's side of the [phone remote](crate::remote): turning it on and off,
+//! keeping its view of the app up to date, and doing what phones ask.
+
+use crate::model::{BanEntry, ItemKind, Likeable};
+use crate::output::Output;
+use crate::player::{Cmd, Status};
+use crate::remote::{Remote, Request, View};
+use crate::ui::app::App;
+use eframe::egui;
+use std::time::{Duration, Instant};
+
+/// How often the remote's view of the app is brought up to date.
+const REFRESH: Duration = Duration::from_millis(400);
+/// The cover's size the remote gets, px.
+const COVER: u32 = 600;
+
+/// The remote while it's on, and when its view was last brought up to date.
+pub struct RemoteState {
+    pub remote: Remote,
+    refreshed: Option<Instant>,
+}
+
+impl App {
+    /// Start or stop the remote as the preferences say (making a key first).
+    pub(super) fn apply_remote(&mut self, ctx: &egui::Context) {
+        match (self.prefs.remote_on, &self.remote) {
+            (true, None) => {
+                if self.prefs.remote_key.is_empty() {
+                    let key = new_key();
+                    self.prefs.update(|p| p.remote_key = key);
+                }
+                let repaint = ctx.clone();
+                let started = Remote::start(self.prefs.remote_port, self.prefs.remote_key.clone(), self.player.clone(), move || {
+                    repaint.request_repaint();
+                });
+                match started {
+                    Ok(remote) => {
+                        let port = remote.port();
+                        self.prefs.update(|p| p.remote_port = port);
+                        self.remote = Some(RemoteState { remote, refreshed: None });
+                    }
+                    Err(e) => {
+                        log_warn!("phone remote: {e}");
+                        self.toasts.error(ctx, format!("The phone remote couldn't start: {e}"));
+                    }
+                }
+            }
+            (false, Some(_)) => self.remote = None,
+            _ => {}
+        }
+    }
+
+    pub(super) fn set_remote(&mut self, ctx: &egui::Context, on: bool) {
+        self.prefs.update(|p| p.remote_on = on);
+        self.apply_remote(ctx);
+    }
+
+    /// A new key: every phone let in before has to scan the QR code again.
+    pub(super) fn new_remote_key(&mut self) {
+        let key = new_key();
+        self.prefs.update(|p| p.remote_key = key.clone());
+        if let Some(state) = &self.remote {
+            state.remote.set_key(key);
+        }
+    }
+
+    /// What phones asked for, done; and the remote's view brought up to date.
+    pub(super) fn remote_tick(&mut self, st: &Status) {
+        let Some(state) = &self.remote else { return };
+        for request in state.remote.requests() {
+            self.remote_request(request, st);
+        }
+        if self.remote.as_ref().is_some_and(|s| s.refreshed.is_some_and(|at| at.elapsed() < REFRESH)) {
+            return;
+        }
+        let view = self.remote_view(st);
+        if let Some(state) = &mut self.remote {
+            state.remote.set_view(view);
+            state.refreshed = Some(Instant::now());
+        }
+    }
+
+    fn remote_request(&mut self, request: Request, st: &Status) {
+        log_debug!("remote: {request:?}");
+        // The phone's track: the one playing, or one queued since it looked.
+        let find = |id: &crate::model::TrackId| st.track.iter().chain(st.queue.iter()).find(|t| t.id == *id).cloned();
+        match request {
+            Request::Like(id, on) => {
+                let what = Likeable::Track(id);
+                if self.is_liked(&what) != on {
+                    self.toggle_like(what);
+                }
+            }
+            Request::Ban { track, artist } => {
+                let Some(track) = find(&track).filter(|t| !t.is_episode()) else { return };
+                let entry = if artist { BanEntry::artist_of(&track) } else { Some(BanEntry::track(&track)) };
+                self.set_banned(entry.into_iter().collect(), true);
+            }
+            Request::Output(name) => {
+                let output = if name == Output::Local.name() {
+                    Some(Output::Local)
+                } else {
+                    self.discovery.as_ref().and_then(|d| d.devices().into_iter().find(|d| d.name == name)).map(Output::AirPlay)
+                };
+                if let Some(output) = output {
+                    self.select_output(output);
+                }
+            }
+            Request::Flow(tuning) => self.player.send(Cmd::PlayFlow(tuning)),
+        }
+        // Show the phone the outcome on its next look.
+        if let Some(state) = &mut self.remote {
+            state.refreshed = None;
+        }
+    }
+
+    /// What the remote shows that only the app knows.
+    fn remote_view(&self, st: &Status) -> View {
+        let features = self.features();
+        let track = st.track.as_ref();
+        let music = track.filter(|t| !t.is_episode());
+        let cover = track.and_then(|t| t.art.as_ref()).and_then(|art| self.client.as_ref().map(|c| c.art_url(art, COVER)));
+        let mut speakers = vec![Output::Local.name().to_string()];
+        if self.prefs.airplay
+            && let Some(discovery) = &self.discovery
+        {
+            speakers.extend(discovery.devices().into_iter().map(|d| d.name));
+        }
+        let moods = self
+            .library
+            .home
+            .ready()
+            .into_iter()
+            .flatten()
+            .flat_map(|s| &s.items)
+            .filter(|item| matches!(item.kind, ItemKind::Flow { .. } | ItemKind::Radio { .. }))
+            .filter_map(|item| Some((item.title.clone(), item.kind.tuning()?.to_string())))
+            .collect();
+        View {
+            track: track.map(|t| t.id.clone()),
+            liked: music.is_some_and(|t| self.is_liked(&Likeable::Track(t.id.clone()))),
+            can_like: music.is_some(),
+            can_ban: features.ban,
+            cover,
+            speakers,
+            endless: if features.flow { "Flow" } else { "Radio" }.to_string(),
+            moods,
+        }
+    }
+}
+
+/// A remote key: 128 random bits, as hex.
+fn new_key() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("OS RNG");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::app::testing::{TestApp, deezer, queue, track};
+
+    #[test]
+    fn turning_it_on_makes_a_key_and_a_new_one_replaces_it() {
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        t.app.set_remote(&t.ctx, true);
+        let key = t.app.prefs.remote_key.clone();
+        assert_eq!(key.len(), 32);
+        let port = t.app.remote.as_ref().map(|s| s.remote.port());
+        assert_eq!(port, Some(t.app.prefs.remote_port), "the port it's on is kept");
+        t.app.new_remote_key();
+        assert_ne!(t.app.prefs.remote_key, key);
+        t.app.set_remote(&t.ctx, false);
+        assert!(t.app.remote.is_none() && !t.app.prefs.remote_on);
+    }
+
+    #[test]
+    fn a_phone_bans_the_track_it_saw() {
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        let mut st = queue(&[1, 2, 3], 0);
+        st.track = Some(track(1, true));
+        t.app.remote_request(Request::Ban { track: crate::model::TrackId::from(2), artist: false }, &st);
+        assert!(t.app.is_banned(&crate::model::Ban::Track(crate::model::TrackId::from(2))), "queued, found");
+        t.app.remote_request(Request::Ban { track: crate::model::TrackId::from(9), artist: false }, &st);
+        assert!(!t.app.is_banned(&crate::model::Ban::Track(crate::model::TrackId::from(9))), "unknown: nothing");
+        assert!(t.sent().iter().any(|c| matches!(c, Cmd::SkipBanned)));
+    }
+}

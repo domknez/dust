@@ -21,6 +21,7 @@ mod model;
 mod musicbrainz;
 mod output;
 mod player;
+mod remote;
 mod settings;
 mod source;
 mod subsonic;
