@@ -59,6 +59,8 @@ pub enum Icon {
     Crate,
     /// A box with an arrow out of its corner: opens a web page.
     External,
+    /// A circle struck through: don't play this.
+    Ban,
 }
 
 fn p(r: Rect, x: f32, y: f32) -> Pos2 {
@@ -293,6 +295,10 @@ pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
                 let corner = p(r, x, y);
                 painter.add(Shape::line(vec![corner + vec2(0.0, dy * w * 0.24), corner, corner + vec2(dx * w * 0.24, 0.0)], s));
             }
+        }
+        Icon::Ban => {
+            painter.circle_stroke(p(r, 0.5, 0.5), w * 0.36, stroke);
+            line(p(r, 0.25, 0.25), p(r, 0.75, 0.75));
         }
         Icon::Close => {
             line(p(r, 0.22, 0.22), p(r, 0.78, 0.78));

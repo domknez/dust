@@ -83,6 +83,11 @@ pub enum Cmd {
     /// The play history of the source in use; None with the history off. From the
     /// next shuffle on, shuffle favours what wasn't heard for a while.
     Heard(Option<Arc<LastHeard>>),
+    /// What the account keeps out of Flow, from now on (queued Flow tracks too).
+    Banned(Arc<crate::model::Banned>),
+    /// The listener just banned the track playing: move on from it (staying
+    /// paused if it was).
+    SkipBanned,
     /// Where podcast episodes were left: one opened from its start begins there.
     EpisodeStarts(Arc<std::collections::HashMap<TrackId, f64>>),
     Output(Output),

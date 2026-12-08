@@ -2,8 +2,8 @@
 
 use super::images::art;
 use crate::model::{
-    AlbumInfo, Art, ArtistPage, ArtistRef, DeezerSong, Episode, Item, ItemKind, Origin, Playlist, PlaylistId, Release, ReleaseGroup,
-    ReleaseInfo, ReleaseKind, Section, Track, TrackId,
+    AlbumInfo, Art, ArtistPage, ArtistRef, Ban, BanEntry, DeezerSong, Episode, Item, ItemKind, Origin, Playlist, PlaylistId, Release,
+    ReleaseGroup, ReleaseInfo, ReleaseKind, Section, Track, TrackId,
 };
 use serde_json::Value;
 
@@ -102,6 +102,26 @@ pub fn artists(v: &Value) -> Vec<ArtistRef> {
         Some(list) if !list.is_empty() => list.iter().filter_map(one).collect(),
         _ => one(v).into_iter().collect(),
     }
+}
+
+/// The account's bans (`favorite_dislike.getList` of songs, then of artists), as
+/// listed: the latest first.
+pub fn bans(songs: &Value, banned_artists: &Value) -> Vec<BanEntry> {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let songs = list(songs).into_iter().filter_map(|v| {
+        let id = number(&v["SNG_ID"]);
+        let title = match text(&v["VERSION"]) {
+            version if version.is_empty() => text(&v["SNG_TITLE"]),
+            version => format!("{} {version}", text(&v["SNG_TITLE"])),
+        };
+        let artist = artists(&v).into_iter().map(|a| a.name).collect::<Vec<_>>().join(", ");
+        (id > 0).then(|| BanEntry { what: Ban::Track(TrackId::from(id)), title, subtitle: artist })
+    });
+    let artists = list(banned_artists).into_iter().filter_map(|v| {
+        let id = text(&v["ART_ID"]);
+        (!id.is_empty() && id != "0").then(|| BanEntry { what: Ban::Artist(id), title: text(&v["ART_NAME"]), subtitle: String::new() })
+    });
+    songs.chain(artists).collect()
 }
 
 pub fn tracks(v: &Value) -> Vec<Track> {
@@ -644,5 +664,20 @@ mod tests {
         ]);
         let found: Vec<_> = releases(&data).into_iter().map(|r| (r.album.id, r.date)).collect();
         assert_eq!(found, [("1".to_string(), "2026-11-14".to_string()), ("3".to_string(), "2026-10-01".to_string())]);
+    }
+
+    #[test]
+    fn bans_are_songs_then_artists_as_listed() {
+        let songs = json!([
+            {"SNG_ID": "3995511341", "SNG_TITLE": "The Mother's Day Song", "VERSION": "(Live)", "ARTISTS": [{"ART_ID": "288251", "ART_NAME": "Steel Panther"}]},
+            {"SNG_ID": "0", "SNG_TITLE": "upload"}
+        ]);
+        let artists = json!([{"ART_ID": "458", "ART_NAME": "System of a Down"}, {"ART_ID": "0"}]);
+        let bans = bans(&songs, &artists);
+        assert_eq!(bans.len(), 2);
+        assert_eq!(bans[0].what, Ban::Track(TrackId::from(3995511341)));
+        assert_eq!((bans[0].title.as_str(), bans[0].subtitle.as_str()), ("The Mother's Day Song (Live)", "Steel Panther"));
+        assert_eq!((bans[1].what.clone(), bans[1].title.as_str()), (Ban::Artist("458".into()), "System of a Down"));
+        assert!(super::bans(&json!(null), &json!({})).is_empty());
     }
 }

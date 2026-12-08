@@ -15,8 +15,8 @@ pub mod json;
 
 use crate::media::{OpenError, Playback};
 use crate::model::{
-    AlbumInfo, Art, ArtResolver, ArtistPage, Error, Item, Likeable, Likes, Link, Listen, Lyrics, Page, Playlist, PlaylistId, Quality,
-    Release, Result, SearchResults, Section, Track, TrackId,
+    AlbumInfo, Art, ArtResolver, ArtistPage, Ban, Banned, Error, Item, Likeable, Likes, Link, Listen, Lyrics, Page, Playlist, PlaylistId,
+    Quality, Release, Result, SearchResults, Section, Track, TrackId,
 };
 use crate::player::library::Library;
 use std::sync::Arc;
@@ -66,6 +66,8 @@ pub struct Features {
     pub private_playlists: bool,
     /// New releases from the artists followed and listened to are looked for.
     pub releases: bool,
+    /// Tracks and artists can be kept out of Flow and mixes ("Don't play this").
+    pub ban: bool,
 }
 
 impl Features {
@@ -79,6 +81,7 @@ impl Features {
         quality: true,
         private_playlists: true,
         releases: true,
+        ban: true,
     };
     /// Browsing and playing only.
     pub const NONE: Features = Features {
@@ -90,6 +93,7 @@ impl Features {
         quality: false,
         private_playlists: false,
         releases: false,
+        ban: false,
     };
 }
 
@@ -197,6 +201,13 @@ pub trait Source: Send + Sync {
     }
     fn resolve_link(&self, _pasted: &str) -> Result<Link> {
         Err(unsupported("Links"))
+    }
+    /// What the account keeps out of Flow and mixes.
+    fn banned(&self) -> Result<Banned> {
+        Ok(Banned::default())
+    }
+    fn set_banned(&self, _what: &Ban, _banned: bool) -> Result<()> {
+        Err(unsupported("Don't play"))
     }
     /// The track a link (in a playlist file) names, told from the link alone:
     /// None for anything but one of this source's track links.

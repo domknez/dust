@@ -25,6 +25,7 @@
 
 mod action;
 mod app;
+mod bans;
 mod browse;
 mod covers;
 mod crate_store;

@@ -27,7 +27,7 @@ pub use art::{Art, ArtResolver};
 pub use catalog::{AlbumInfo, ArtistPage, GENRE_FLOW, Item, ItemKind, Link, Page, Release, SearchResults, Section};
 pub use error::{Error, Service};
 pub use id::{PlaylistId, TrackId};
-pub use likes::{Likeable, Likes};
+pub use likes::{Ban, BanEntry, Banned, Likeable, Likes};
 pub use listen::Listen;
 pub use lyrics::{LyricLine, Lyrics};
 pub use playlist::Playlist;

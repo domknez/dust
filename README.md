@@ -72,6 +72,10 @@ and *Connect a Navidrome server*.
   length, shows what it couldn't find (to copy), then creates the playlist
 - **Endless play:** Deezer's Flow and the server's Radio keep going, fetching more as you
   listen. A lime dot in *up next* marks each track you've never heard
+- **Don't play this** (Deezer): right-click a track, or the player bar's ⋯ menu, to
+  keep the track or its artist out of Flow, mixes and Crate radio (an artist's page
+  has a *Don't play* button too). It's Deezer's own "Don't recommend", so its apps
+  skip them as well. Settings → *Not played* lists them, with *Play again* for each
 - **Seeking** on a waveform-style progress bar
 - **Lyrics:** the lyrics button in the player bar opens the playing track's lyrics as a
   page of their own (Back, `Esc` or the button again returns), with the queue still

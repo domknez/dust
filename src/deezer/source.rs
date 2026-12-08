@@ -4,8 +4,8 @@
 use super::{Deezer, SERVICE, images, links};
 use crate::media::{OpenError, Playback};
 use crate::model::{
-    AlbumInfo, Art, ArtistPage, Item, Likeable, Likes, Link, Listen, Lyrics, Page, Playlist, PlaylistId, Quality, Release, Result,
-    SearchResults, Section, Track, TrackId,
+    AlbumInfo, Art, ArtistPage, Ban, Banned, Item, Likeable, Likes, Link, Listen, Lyrics, Page, Playlist, PlaylistId, Quality, Release,
+    Result, SearchResults, Section, Track, TrackId,
 };
 use crate::source::{Features, Source, SourceId};
 
@@ -115,6 +115,14 @@ impl Source for Deezer {
 
     fn set_liked(&self, what: &Likeable, liked: bool) -> Result<()> {
         Deezer::set_liked(self, what, liked)
+    }
+
+    fn banned(&self) -> Result<Banned> {
+        Deezer::banned(self)
+    }
+
+    fn set_banned(&self, what: &Ban, banned: bool) -> Result<()> {
+        Deezer::set_banned(self, what, banned)
     }
 
     fn open(&self, track: &Track, quality: Quality, at: f64) -> std::result::Result<Box<dyn Playback>, OpenError> {

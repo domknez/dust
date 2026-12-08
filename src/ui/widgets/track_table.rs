@@ -256,7 +256,11 @@ fn track_row(
         Some(s) if s.len() > 1 && s.contains(i) => s.rows().collect(),
         _ => vec![i],
     };
-    let target = MenuTarget { count: picked.len(), playable: picked.iter().any(|&k| table.tracks[k].available) };
+    let target = MenuTarget {
+        count: picked.len(),
+        playable: picked.iter().any(|&k| table.tracks[k].available),
+        music: picked.iter().any(|&k| !table.tracks[k].is_episode()),
+    };
     if !target.playable && !menu.removable {
         return;
     }

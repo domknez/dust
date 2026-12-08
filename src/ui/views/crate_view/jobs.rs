@@ -32,6 +32,7 @@ impl App {
     pub(in crate::ui) fn play_crate(&mut self) {
         let Some(client) = self.client.clone() else { return };
         let things = self.new_to_play();
+        let banned = self.library.bans.banned.clone();
         self.crates.radio.start(&self.jobs, move || {
             let mut tracks: Vec<Track> = Vec::new();
             for thing in things {
@@ -46,7 +47,7 @@ impl App {
                     Thing::Note => Vec::new(),
                 };
                 for track in more {
-                    if track.available && !tracks.iter().any(|t| t.id == track.id) {
+                    if track.available && !banned.blocks(&track) && !tracks.iter().any(|t| t.id == track.id) {
                         tracks.push(track);
                     }
                 }

@@ -2,7 +2,7 @@
 //! Pure data manipulation — no audio, no network — so it is fully unit-testable.
 
 use super::LastHeard;
-use crate::model::{Track, TrackId};
+use crate::model::{Banned, Track, TrackId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -36,6 +36,8 @@ pub struct Queue {
     /// When each track was last heard, for the shuffled order; None with the play
     /// history off.
     heard: Option<Arc<LastHeard>>,
+    /// What Flow leaves out.
+    banned: Option<Arc<Banned>>,
     /// Changed since the UI last took a copy.
     dirty: bool,
 }
@@ -126,6 +128,27 @@ impl Queue {
         self.heard = heard;
     }
 
+    /// What Flow leaves out from now on.
+    pub fn set_banned(&mut self, banned: Arc<Banned>) {
+        self.banned = Some(banned);
+    }
+
+    /// Whether `track` is kept out of Flow.
+    pub fn is_banned(&self, track: &Track) -> bool {
+        self.banned.as_ref().is_some_and(|b| b.blocks(track))
+    }
+
+    /// Take what's banned out of what's still to come (in Flow; a list the
+    /// listener started is theirs to keep).
+    pub fn drop_banned_upcoming(&mut self) {
+        let Some(banned) = self.banned.clone() else { return };
+        let start = (self.index + 1).min(self.tracks.len());
+        let before = self.tracks.len();
+        let upcoming = self.tracks.split_off(start);
+        self.tracks.extend(upcoming.into_iter().filter(|t| !banned.blocks(t)));
+        self.dirty |= self.tracks.len() != before;
+    }
+
     /// Everything after the current track in shuffled order (see [`super::shuffle`]).
     fn shuffle_upcoming(&mut self) {
         let start = (self.index + 1).min(self.tracks.len());
@@ -161,11 +184,14 @@ impl Queue {
         self.dirty = true;
     }
 
-    /// Append tracks not already queued (Flow batches overlap). Returns whether any were added.
+    /// Append tracks not already queued (Flow batches overlap) and not banned.
+    /// Returns whether any were added.
     pub fn extend_unique(&mut self, tracks: Vec<Track>) -> bool {
         let mut queued: HashSet<TrackId> = self.tracks.iter().map(|t| t.id.clone()).collect();
         let before = self.tracks.len();
-        self.tracks.extend(tracks.into_iter().filter(|t| queued.insert(t.id.clone())));
+        let banned = self.banned.clone();
+        let wanted = |t: &Track| banned.as_ref().is_none_or(|b| !b.blocks(t));
+        self.tracks.extend(tracks.into_iter().filter(|t| wanted(t) && queued.insert(t.id.clone())));
         let added = self.tracks.len() > before;
         self.dirty |= added;
         added

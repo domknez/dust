@@ -23,6 +23,37 @@ pub fn offer_crate(ctx: &egui::Context, on: bool) {
     ctx.data_mut(|d| d.insert_temp(crate_key(), on));
 }
 
+/// Whether menus offer "Don't play" (the source keeps bans), for this frame.
+pub fn offer_ban(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(ban_key(), on));
+}
+
+fn ban_offered(ui: &Ui) -> bool {
+    ui.ctx().data(|d| d.get_temp(ban_key())).unwrap_or(false)
+}
+
+fn ban_key() -> egui::Id {
+    egui::Id::unique("menus-offer-ban")
+}
+
+/// "Don't play this track" (these tracks) and, for one, "Don't play this artist":
+/// after a divider, as they take things away.
+fn ban_rows(ui: &mut Ui, count: usize, artist: bool) -> Option<TrackMenu> {
+    if !ban_offered(ui) {
+        return None;
+    }
+    let mut pick = None;
+    divider(ui);
+    let tracks = if count > 1 { "Don't play these tracks" } else { "Don't play this track" };
+    if menu_row(ui, Some(Icon::Ban), tracks, None, false, colors().danger).clicked() {
+        pick = Some(TrackMenu::Ban);
+    }
+    if artist && count == 1 && menu_row(ui, Some(Icon::Ban), "Don't play this artist", None, false, colors().danger).clicked() {
+        pick = Some(TrackMenu::BanArtist);
+    }
+    pick
+}
+
 fn crate_offered(ui: &Ui) -> bool {
     ui.ctx().data(|d| d.get_temp(crate_key())).unwrap_or(true)
 }
@@ -206,6 +237,10 @@ pub enum TrackMenu {
     Mix,
     /// Save to the Crate, to check out later.
     Crate,
+    /// Keep it out of Flow and mixes.
+    Ban,
+    /// Keep its artist out of Flow and mixes.
+    BanArtist,
 }
 
 /// What a track menu acts on: one track or several picked together, and whether
@@ -214,6 +249,8 @@ pub enum TrackMenu {
 pub struct MenuTarget {
     pub count: usize,
     pub playable: bool,
+    /// Any of them is music (episodes can't be banned).
+    pub music: bool,
 }
 
 /// Right-click menu for a track, or for the `target.count` picked: Play next, Add to
@@ -243,6 +280,11 @@ pub fn track_menu(resp: &Response, playlists: Playlists, removable: bool, mix: b
             }
             if crate_offered(ui) && menu_row(ui, Some(Icon::Crate), "Save to Crate", None, false, colors().text).clicked() {
                 pick = Some(TrackMenu::Crate);
+            }
+            if target.music
+                && let Some(choice) = ban_rows(ui, target.count, true)
+            {
+                pick = Some(choice);
             }
         }
         if removable {
@@ -400,6 +442,9 @@ pub fn now_playing_menu(ui: &mut Ui, playlists: Playlists, offer: NowPlayingOffe
         }
         if crate_offered(ui) && menu_row(ui, Some(Icon::Crate), "Save to Crate", None, false, p.text).clicked() {
             pick = Some(NowPlayingMenu::Track(TrackMenu::Crate));
+        }
+        if let Some(choice) = ban_rows(ui, 1, offer.artist) {
+            pick = Some(NowPlayingMenu::Track(choice));
         }
     }
     if offer.artist || offer.album.is_some() {

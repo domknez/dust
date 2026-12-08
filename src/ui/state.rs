@@ -104,15 +104,18 @@ pub enum CollSource {
 pub type Fetch = Box<dyn FnOnce() -> crate::model::Result<Vec<Track>> + Send>;
 
 impl CollSource {
-    /// How to get the tracks from `client`.
-    pub fn fetcher(self, client: crate::source::Shared) -> Fetch {
+    /// How to get the tracks from `client`. Mixes, picked by the source, leave out
+    /// what's `banned`; lists the listener picks keep everything.
+    pub fn fetcher(self, client: crate::source::Shared, banned: std::sync::Arc<crate::model::Banned>) -> Fetch {
+        let mix =
+            |get: Fetch| -> Fetch { Box::new(move || get().map(|tracks| tracks.into_iter().filter(|t| !banned.blocks(t)).collect())) };
         match self {
             CollSource::Playlist(id) => Box::new(move || client.playlist(&id)),
             CollSource::Album(id) => Box::new(move || client.album(&id)),
             CollSource::Artist(id) | CollSource::TopTracks(id) => Box::new(move || client.artist_top(&id)),
-            CollSource::TrackMix(id) => Box::new(move || client.track_mix(&id)),
-            CollSource::Mix(id) => Box::new(move || client.mix(&id)),
-            CollSource::ArtistMix(id) => Box::new(move || client.artist_mix(&id)),
+            CollSource::TrackMix(id) => mix(Box::new(move || client.track_mix(&id))),
+            CollSource::Mix(id) => mix(Box::new(move || client.mix(&id))),
+            CollSource::ArtistMix(id) => mix(Box::new(move || client.artist_mix(&id))),
             CollSource::Show(id) => Box::new(move || client.show_episodes(&id)),
         }
     }

@@ -203,7 +203,13 @@ impl App {
         self.library.playlists_load.start(&self.jobs, move || c.playlists());
         let c = source.clone();
         self.library.likes_load.start(&self.jobs, move || c.likes());
+        if source.features().ban {
+            let c = source.clone();
+            self.library.bans.load.start(&self.jobs, move || c.banned());
+        }
         self.client = Some(source);
+        // None until the source's are in: the player forgets the last one's.
+        self.send_banned();
         // What was heard is the new one's (a family member's own).
         self.send_heard();
         self.open_view(View::Home);

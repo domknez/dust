@@ -422,7 +422,7 @@ impl App {
                     Box::new(move || client.album_page(&id).map(|(tracks, info)| (tracks, Some(info))))
                 }
                 source => {
-                    let fetch = source.clone().fetcher(client.clone());
+                    let fetch = source.clone().fetcher(client.clone(), self.library.bans.banned.clone());
                     Box::new(move || fetch().map(|tracks| (tracks, None)))
                 }
             }),
@@ -504,7 +504,7 @@ impl App {
     /// Fetch a collection and play/queue it without opening it.
     pub(super) fn play_source(&mut self, source: CollSource, mode: PlayMode) {
         let Some(client) = self.client.clone() else { return };
-        let fetch = source.fetcher(client);
+        let fetch = source.fetcher(client, self.library.bans.banned.clone());
         self.browse.quick_play.start(&self.jobs, move || fetch().map(|t| (t, mode)));
     }
 
@@ -639,6 +639,7 @@ impl App {
         self.poll_sources(ctx);
         let mut failed = self.library.poll();
         self.poll_likes(ctx, &mut failed);
+        self.poll_bans(ctx, &mut failed);
         self.poll_playlist_edits(ctx, &mut failed);
         let link = self.browse.poll(&self.library.playlists, &mut failed);
         self.poll_quick_play(ctx, &mut failed);
@@ -813,6 +814,7 @@ impl eframe::App for App {
         // What `logic` saw just before this frame.
         let st = self.status.take().unwrap_or_else(|| self.player.status());
         super::widgets::offer_crate(&ctx, self.prefs.crate_on);
+        super::widgets::offer_ban(&ctx, self.features().ban);
         self.shortcuts(&ctx, &st, &mut acts);
         let p = colors();
         if self.mini_player.is_some() {

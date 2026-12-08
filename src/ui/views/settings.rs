@@ -2,7 +2,7 @@
 //! Features, Sidebar, Crate and history, Updates, Troubleshooting), the section's
 //! settings on the right. Opens from the account menu or with ⌘, (Ctrl+, elsewhere).
 
-use crate::model::Quality;
+use crate::model::{BanEntry, Quality};
 use crate::player::dsp::eq::{BANDS, Gains, RANGE};
 use crate::settings::MAX_CROSSFADE;
 use crate::ui::action::{Action, Actions};
@@ -34,6 +34,8 @@ pub enum Section {
     General,
     Playback,
     Sound,
+    /// What the account keeps out of Flow and mixes (sources that have it).
+    NotPlayed,
     Features,
     Sidebar,
     Sync,
@@ -42,10 +44,11 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 8] = [
+    const ALL: [Section; 9] = [
         Section::General,
         Section::Playback,
         Section::Sound,
+        Section::NotPlayed,
         Section::Features,
         Section::Sidebar,
         Section::Sync,
@@ -58,6 +61,7 @@ impl Section {
             Section::General => "General",
             Section::Playback => "Playback",
             Section::Sound => "Sound",
+            Section::NotPlayed => "Not played",
             Section::Features => "Features",
             Section::Sidebar => "Sidebar",
             Section::Sync => "Crate and history",
@@ -98,7 +102,8 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width(NAV_WIDTH);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    for section in Section::ALL {
+                    let offered = |s: &Section| *s != Section::NotPlayed || self.features().ban;
+                    for section in Section::ALL.into_iter().filter(offered) {
                         if widgets::sidebar_item(ui, section.label(), None, self.settings_section == section).clicked() {
                             acts.push(Action::SettingsSection(section));
                         }
@@ -128,10 +133,16 @@ impl App {
     }
 
     fn settings_section(&self, ui: &mut Ui, acts: &mut Actions) {
-        match self.settings_section {
+        // The section picked last, unless this source hasn't it.
+        let section = match self.settings_section {
+            Section::NotPlayed if !self.features().ban => Section::General,
+            section => section,
+        };
+        match section {
             Section::General => self.appearance_picker(ui, acts),
             Section::Playback => self.playback_settings(ui, acts),
             Section::Sound => self.sound_settings(ui, acts),
+            Section::NotPlayed => self.not_played(ui, acts),
             Section::Features => self.feature_switches(ui, acts),
             Section::Sidebar => self.sidebar_switches(ui, acts),
             Section::Sync => self.sync_settings(ui, acts),
@@ -154,6 +165,27 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The tracks and artists kept out of Flow and mixes, each with a way back in.
+    fn not_played(&self, ui: &mut Ui, acts: &mut Actions) {
+        let banned = self.banned();
+        let (tracks, artists): (Vec<&BanEntry>, Vec<&BanEntry>) =
+            banned.entries().iter().partition(|e| matches!(e.what, crate::model::Ban::Track(_)));
+        for (caption, entries, none) in [
+            ("TRACKS", &tracks, "No tracks: right-click one → Don't play this track"),
+            ("ARTISTS", &artists, "No artists: an artist's page has Don't play"),
+        ] {
+            widgets::caption(ui, caption);
+            if entries.is_empty() {
+                note(ui, none);
+            }
+            for entry in entries {
+                banned_row(ui, entry, acts);
+            }
+            ui.add_space(10.0);
+        }
+        note(ui, "Flow, mixes and Crate radio leave these out; so does Deezer's own app, as it's the same list.");
     }
 
     /// Streaming quality (a server plays its files as they are) and listen reports.
@@ -310,6 +342,29 @@ fn slider_row(ui: &mut Ui, label: &str, value_text: &str, value: &mut f32) -> eg
         resp
     })
     .inner
+}
+
+/// A banned track (title · artist) or artist, with "Play again" on the right.
+fn banned_row(ui: &mut Ui, entry: &BanEntry, acts: &mut Actions) {
+    let p = colors();
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let again = ui.link(RichText::new("Play again").font(ty::SMALL.font()).color(p.dim));
+            if again.on_hover_text("Let it back into Flow and mixes").clicked() {
+                acts.push(Action::Ban(vec![entry.clone()], false));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add_space(4.0);
+                let mut text = egui::text::LayoutJob::default();
+                text.append(&entry.title, 0.0, egui::TextFormat::simple(ty::BODY.font(), p.text));
+                if !entry.subtitle.is_empty() {
+                    text.append(&format!("  ·  {}", entry.subtitle), 0.0, egui::TextFormat::simple(ty::BODY.font(), p.dim));
+                }
+                ui.add(egui::Label::new(text).truncate());
+            });
+        });
+    });
 }
 
 /// A line of small print under a setting.

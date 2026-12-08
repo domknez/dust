@@ -3,7 +3,7 @@
 //! it to a playlist, save it to the Crate), Flow by mood, player controls; Enter
 //! does it. The last row searches for what was typed.
 
-use crate::model::{ArtistRef, ItemKind, Likeable, Track};
+use crate::model::{ArtistRef, BanEntry, ItemKind, Likeable, Track};
 use crate::player::{Cmd, Repeat, Status};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::{App, SidePanel};
@@ -330,6 +330,16 @@ fn playing_commands(app: &App, track: &Track, mix: bool) -> Vec<Command> {
         all.push(Command::new("Playing", format!("Start a mix of “{}”", track.title), move || {
             vec![Action::TrackMenu(vec![t.clone()], TrackMenu::Mix)]
         }));
+    }
+    if app.features().ban && !track.is_episode() {
+        let entry = BanEntry::track(track);
+        all.push(Command::new("Playing", format!("Don't play “{}”", track.title), move || {
+            vec![Action::Ban(vec![entry.clone()], true)]
+        }));
+        if let Some(entry) = BanEntry::artist_of(track) {
+            let label = format!("Don't play {}", entry.title);
+            all.push(Command::new("Playing", label, move || vec![Action::Ban(vec![entry.clone()], true)]));
+        }
     }
     if let Some(artist) = track.artists.first().cloned() {
         all.push(Command::new("Playing", format!("Go to {}", artist.name), move || vec![Action::OpenArtist(artist.clone())]));

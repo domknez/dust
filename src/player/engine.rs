@@ -262,6 +262,8 @@ impl Engine {
             Cmd::ReportListens(on) => self.listens.enabled = on,
             Cmd::Heard(heard) => self.queue.set_heard(heard),
             Cmd::EpisodeStarts(starts) => self.episode_starts = starts,
+            Cmd::Banned(banned) => self.set_banned(banned),
+            Cmd::SkipBanned => self.skip_banned(),
             Cmd::Output(o) => self.switch_output(o),
             Cmd::Quit(done) => {
                 // Dropping the sink tears its session down (briefly, see the sink).
@@ -354,6 +356,33 @@ impl Engine {
             if let Some(s) = self.sink.as_mut() {
                 s.resume();
             }
+        }
+    }
+
+    /// Flow leaves `banned` out from now on, and drops what's queued of it.
+    /// Only entries after the current one go, so a handoff's index stays right.
+    fn set_banned(&mut self, banned: Arc<crate::model::Banned>) {
+        self.queue.set_banned(banned);
+        if self.queue.flow.is_some() {
+            self.queue.drop_banned_upcoming();
+        }
+    }
+
+    /// The track playing was just banned: on to the next, playing or paused as it
+    /// was; stopped at the end of the queue.
+    fn skip_banned(&mut self) {
+        if !self.queue.current().is_some_and(|t| self.queue.is_banned(t)) {
+            return;
+        }
+        self.end_handoff();
+        let playing = self.playing;
+        let moved = self.forward();
+        if moved && playing {
+            self.start_track(0.0);
+        } else {
+            // Paused (or nothing left): the next starts from the top when resumed.
+            self.stop();
+            self.restored_at = None;
         }
     }
 
@@ -2253,6 +2282,66 @@ mod tests {
         e.step();
         assert_eq!(now_playing(&e), Some(103));
         assert_eq!(*library.next_flow_id.lock().unwrap(), 6, "fetched once");
+    }
+
+    fn queued(e: &Engine) -> Vec<u64> {
+        (0..).map_while(|i| e.queue.get(i)).map(|t| n(&t.id)).collect()
+    }
+
+    fn banned(tracks: &[Track]) -> Cmd {
+        Cmd::Banned(Arc::new(crate::model::Banned::new(tracks.iter().map(crate::model::BanEntry::track).collect())))
+    }
+
+    #[test]
+    fn flow_leaves_out_what_is_banned_and_skips_it_when_playing() {
+        let (mut e, _library, _buffer, _jobs) = buffered(FakeLibrary::default());
+        e.handle(Cmd::PlayFlow(None));
+        assert_eq!(now_playing(&e), Some(100));
+        e.handle(banned(&[track(100, 2), track(101, 2), track(104, 2)]));
+        assert_eq!(now_playing(&e), Some(100), "known bans alone don't skip");
+        assert!(!queued(&e).contains(&101), "the queued banned one dropped");
+        e.handle(Cmd::SkipBanned);
+        assert_eq!(now_playing(&e), Some(102));
+        assert!(e.playing);
+        e.handle(Cmd::Next);
+        assert_eq!(queued(&e), [100, 102, 103, 105], "the next batch without it");
+    }
+
+    #[test]
+    fn a_list_the_listener_started_keeps_what_is_banned() {
+        let (mut e, _library, _buffer, _jobs) = buffered(FakeLibrary::default());
+        e.handle(banned(&[track(1, 30), track(3, 30)]));
+        e.handle(Cmd::Play(vec![track(1, 30), track(2, 30), track(3, 30)], 0));
+        assert_eq!(now_playing(&e), Some(1), "played as asked");
+        assert_eq!(queued(&e), [1, 2, 3], "nothing taken out");
+        e.handle(banned(&[track(2, 30)]));
+        e.handle(Cmd::SkipBanned);
+        assert_eq!(now_playing(&e), Some(1), "only the track playing is skipped");
+    }
+
+    #[test]
+    fn skipping_a_banned_track_keeps_a_pause_and_stops_at_the_end() {
+        let (mut e, _library, _buffer, _jobs) = buffered(FakeLibrary::default());
+        e.handle(Cmd::Play(vec![track(1, 30), track(2, 30)], 0));
+        e.handle(Cmd::Pause);
+        e.handle(banned(&[track(1, 30)]));
+        e.handle(Cmd::SkipBanned);
+        assert!(!e.playing && e.queue.current().map(|t| n(&t.id)) == Some(2), "on to the next, still paused");
+        e.handle(Cmd::Toggle);
+        assert_eq!(now_playing(&e), Some(2));
+        assert!(e.playing);
+        e.handle(banned(&[track(1, 30), track(2, 30)]));
+        e.handle(Cmd::SkipBanned);
+        assert!(!e.playing && e.stream.is_none(), "nothing after it: stopped");
+    }
+
+    #[test]
+    fn bans_loaded_after_a_restore_do_not_start_playing() {
+        let (mut e, _library, _buffer, _jobs) = buffered(FakeLibrary::default());
+        e.handle(Cmd::Restore { tracks: vec![track(7, 200), track(8, 200)], index: 0, position: 10.0, flow: None });
+        e.handle(banned(&[]));
+        e.handle(banned(&[track(7, 200)]));
+        assert!(!e.playing && e.stream.is_none() && e.queue.current().map(|t| n(&t.id)) == Some(7));
     }
 
     #[test]

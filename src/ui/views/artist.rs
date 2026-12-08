@@ -4,7 +4,7 @@
 
 use super::collection::header_band;
 use super::home::card_row;
-use crate::model::{Item, Likeable, ReleaseGroup, Section, TrackId};
+use crate::model::{Ban, BanEntry, Item, Likeable, ReleaseGroup, Section, TrackId};
 use crate::player::{State, Status};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
@@ -187,14 +187,18 @@ impl App {
         let what = Likeable::Artist(artist.id.clone());
         let following = self.library.likes.likes.contains(&what);
         let (follow, follow_icon) = if following { ("Following", Icon::Heart) } else { ("Follow", Icon::HeartOutline) };
+        let ban_offered = self.features().ban;
+        let banned = self.is_banned(&Ban::Artist(artist.id.clone()));
+        let ban_label = if banned { "Not played" } else { "Don't play" };
         // No room for every label: the buttons after Play show only their icon.
         let full = widgets::pill_width(ui, "Play", true, true)
             + widgets::pill_width(ui, "Shuffle", false, false)
             + widgets::pill_width(ui, "Mix", true, false)
             + widgets::pill_width(ui, follow, true, false)
+            + if ban_offered { widgets::pill_width(ui, ban_label, true, false) } else { 0.0 }
             + if self.prefs.crate_on { widgets::pill_width(ui, "Save", true, false) } else { 0.0 }
             + if name.is_empty() { 0.0 } else { widgets::pill_width(ui, "Last.fm", true, false) }
-            + 5.0 * ui.spacing().item_spacing.x;
+            + 6.0 * ui.spacing().item_spacing.x;
         let narrow = full > buttons.width();
         ui.scope_builder(UiBuilder::new().max_rect(buttons).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             if has_top && widgets::pill(ui, "Play", Some(Icon::Play), true).clicked() {
@@ -212,6 +216,13 @@ impl App {
             }
             if widgets::pill_fit(ui, follow, follow_icon, narrow).clicked() {
                 acts.push(Action::ToggleLike(what));
+            }
+            if ban_offered {
+                let hint = if banned { "Kept out of Flow and mixes; click to let them back in" } else { "Keep them out of Flow and mixes" };
+                if widgets::pill_fit(ui, ban_label, Icon::Ban, narrow).on_hover_text(hint).clicked() {
+                    let entry = BanEntry { what: Ban::Artist(artist.id.clone()), title: name.to_string(), subtitle: String::new() };
+                    acts.push(Action::Ban(vec![entry], !banned));
+                }
             }
             if self.prefs.crate_on
                 && widgets::pill_fit(ui, "Save", Icon::Crate, narrow).on_hover_text("Save to your Crate, to check out later").clicked()

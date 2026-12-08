@@ -16,7 +16,7 @@ use super::switches::Switch;
 use super::views::Section;
 use super::views::{Export, Filter, SleepChoice, reveal_log};
 use super::widgets::TrackMenu;
-use crate::model::{ArtistRef, Likeable, Quality, Track};
+use crate::model::{ArtistRef, BanEntry, Likeable, Quality, Track};
 use crate::player::{Cmd, Output, Repeat, Sleep};
 use crate::source::Shared;
 use crate::subsonic::Server;
@@ -62,6 +62,8 @@ pub enum Action {
 
     // Library
     ToggleLike(Likeable),
+    /// Keep these out of Flow and mixes (true), or let them back in.
+    Ban(Vec<BanEntry>, bool),
     /// A choice in a track's right-click menu.
     TrackMenu(Vec<Track>, TrackMenu),
     /// Hear this track now: in after the one playing, then on to it, so the queue
@@ -247,6 +249,7 @@ impl App {
                 }
             }
             Action::ToggleLike(what) => self.toggle_like(what),
+            Action::Ban(entries, banned) => self.set_banned(entries, banned),
             Action::TrackMenu(tracks, choice) => self.track_menu_choice(ctx, tracks, choice),
             // One that can't play leaves the one playing alone; with nothing
             // queued, it's the queue.
@@ -332,6 +335,14 @@ impl App {
                 for track in tracks.into_iter().filter(|t| !t.is_episode()) {
                     self.save_to_crate(ctx, Thing::Track(track), String::new());
                 }
+            }
+            TrackMenu::Ban => {
+                let entries = tracks.iter().filter(|t| !t.is_episode()).map(BanEntry::track).collect();
+                self.set_banned(entries, true);
+            }
+            TrackMenu::BanArtist => {
+                let entry = tracks.first().and_then(BanEntry::artist_of);
+                self.set_banned(entry.into_iter().collect(), true);
             }
             TrackMenu::Remove => {
                 if let Some(playlist) = self.showing_own_playlist().map(|p| p.id.clone()) {
@@ -453,5 +464,45 @@ mod tests {
         t.update(Action::ToggleLike(song.clone()));
         assert!(t.app.is_liked(&song));
         assert_eq!(t.jobs.waiting(), jobs + 1);
+    }
+
+    #[test]
+    fn a_ban_reaches_the_player_at_once_and_is_undone_if_refused() {
+        use crate::model::{Ban, TrackId};
+        let banned_in = |sent: Vec<Cmd>| {
+            sent.into_iter().filter_map(|c| if let Cmd::Banned(b) = c { Some(b) } else { None }).last().expect("bans sent")
+        };
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        assert_eq!(banned_in(t.sent()).entries().len(), 0, "the last source's forgotten");
+        let song = Track { artists: vec![ArtistRef { id: "27".into(), name: "Oasis".into() }], ..track(5, true) };
+        t.update(Action::TrackMenu(vec![song.clone()], TrackMenu::Ban));
+        t.update(Action::TrackMenu(vec![song.clone()], TrackMenu::BanArtist));
+        let sent = t.sent();
+        assert!(sent.iter().any(|c| matches!(c, Cmd::SkipBanned)), "the player moves on from it");
+        let sent = banned_in(sent);
+        assert!(sent.contains(&Ban::Track(TrackId::from(5))) && sent.contains(&Ban::Artist("27".into())));
+        assert!(t.app.is_banned(&Ban::Artist("27".into())));
+        // The account is offline: Deezer refuses, and it's undone.
+        t.jobs.run_held();
+        t.app.poll_bans(&t.ctx, &mut Vec::new());
+        assert!(!t.app.is_banned(&Ban::Track(TrackId::from(5))) && !t.app.is_banned(&Ban::Artist("27".into())));
+        assert_eq!(banned_in(t.sent()).entries().len(), 0);
+    }
+
+    #[test]
+    fn bans_made_while_the_accounts_load_stay() {
+        use crate::model::{Ban, BanEntry, Banned, TrackId};
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        t.update(Action::TrackMenu(vec![track(5, true)], TrackMenu::Ban));
+        let (tx, rx) = std::sync::mpsc::channel();
+        t.app.library.bans.load = crate::ui::load::Load::Loading(rx);
+        t.update(Action::TrackMenu(vec![track(6, true)], TrackMenu::Ban));
+        t.update(Action::Ban(vec![BanEntry::track(&track(5, true))], false));
+        tx.send(Ok(Banned::new(vec![BanEntry::track(&track(5, true)), BanEntry::track(&track(9, true))]))).unwrap();
+        t.app.poll_bans(&t.ctx, &mut Vec::new());
+        let ids = |id| t.app.is_banned(&Ban::Track(TrackId::from(id)));
+        assert!(ids(6) && ids(9) && !ids(5), "the account's, with what changed meanwhile on top");
     }
 }

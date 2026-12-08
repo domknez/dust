@@ -17,6 +17,8 @@ pub struct Library {
     pub playlists_load: Load<Vec<Playlist>>,
     pub likes: LikeState,
     pub likes_load: Load<Likes>,
+    /// What's kept out of Flow and mixes, and its load.
+    pub bans: super::bans::BanState,
     /// Cached; the refresh button resets it to force a reload.
     pub home: Load<Vec<Section>>,
     /// Followed artists, as cards (for `View::Artists`).

@@ -3,7 +3,7 @@
 
 use super::{Deezer, Result, parse};
 use crate::model::{
-    AlbumInfo, ArtistPage, Item, Likeable, Likes, Page, Playlist, PlaylistId, Release, SearchResults, Section, Track, TrackId,
+    AlbumInfo, ArtistPage, Ban, Banned, Item, Likeable, Likes, Page, Playlist, PlaylistId, Release, SearchResults, Section, Track, TrackId,
 };
 use serde_json::json;
 
@@ -21,6 +21,8 @@ const FOLLOWED_SHOWS: usize = 200;
 const EPISODES: usize = 100;
 const TOP_TRACKS: usize = 100;
 const LIKED_TRACKS: usize = 10_000;
+/// Banned tracks, and banned artists, asked for at most.
+const BANNED: usize = 2000;
 
 /// `list`, noting in the log when it came back as long as asked for (`limit`): the
 /// rest, if any, isn't shown.
@@ -214,6 +216,26 @@ impl Deezer {
         let r = self.call("deezer.pageProfile", json!({"user_id": self.0.user_id, "tab": "albums", "nb": FOLLOWED}))?;
         let albums = r["TAB"]["albums"]["data"].as_array().map(|a| a.iter().filter_map(|v| parse::card_item("album", v)).collect());
         Ok(capped("liked albums", albums.unwrap_or_default(), FOLLOWED))
+    }
+
+    /// What the account keeps out of Flow and mixes: Deezer's "Don't recommend".
+    pub fn banned(&self) -> Result<Banned> {
+        let list = |kind: &str| self.call("favorite_dislike.getList", json!({"nb": BANNED, "start": 0, "type": kind}));
+        let (songs, artists) = (list("song")?, list("artist")?);
+        Ok(Banned::new(parse::bans(&songs["data"], &artists["data"])))
+    }
+
+    /// Ban or lift a ban on Deezer.
+    pub fn set_banned(&self, what: &Ban, banned: bool) -> Result<()> {
+        let (id, kind) = match what {
+            Ban::Track(id) => (id.as_str(), "song"),
+            Ban::Artist(id) => (id.as_str(), "artist"),
+        };
+        let method = if banned { "favorite_dislike.add" } else { "favorite_dislike.remove" };
+        match self.call(method, json!({"ID": id, "TYPE": kind})) {
+            Err(e) if banned && e.has_code("ERROR_DATA_EXISTS") => Ok(()),
+            other => other.map(|_| ()),
+        }
     }
 
     /// Like or unlike on Deezer.

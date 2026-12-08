@@ -113,7 +113,7 @@ impl App {
                                 painter.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, time, ty::META.font(), p.dim);
                             }
                         }
-                        let target = MenuTarget { count: 1, playable: track.available };
+                        let target = MenuTarget { count: 1, playable: track.available, music: !track.is_episode() };
                         match widgets::track_menu(&resp, playlists, false, mix && !track.is_episode(), target) {
                             Some(TrackMenu::Crate) => acts.push(Action::SaveToCrate(Thing::Track(track.clone()), "History".into())),
                             Some(choice) => acts.push(Action::TrackMenu(vec![track.clone()], choice)),

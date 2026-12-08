@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Don't play this: right-click a track (or use the player bar's ⋯ menu or `⌘K`) to
+  keep it, or its artist, out of Flow, mixes and Crate radio; an artist's page has a
+  *Don't play* button. It's Deezer's own "Don't recommend", so Deezer's apps leave
+  them out too; the track playing is skipped at once. Settings → *Not played* lists
+  them, each with *Play again*
+
 ## 0.40.0 (2026-12-03)
 
 - Click a genre tag on an artist's page to search for that genre
