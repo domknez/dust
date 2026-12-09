@@ -106,6 +106,8 @@ pub enum Action {
     /// Show this panel on the right; None closes it.
     ShowPanel(Option<SidePanel>),
     ToggleMiniPlayer,
+    /// Show the full-screen player, or leave it.
+    ToggleStage,
     ShowSettings(bool),
     /// Show this part of Settings.
     SettingsSection(Section),
@@ -227,6 +229,13 @@ impl App {
         if self.mini_player.is_some() && action.opens_page() {
             self.toggle_mini_player(ctx);
         }
+        if self.stage.is_some() && matches!(action, Action::ToggleMiniPlayer) {
+            self.stage_to_mini_player(ctx);
+            return;
+        }
+        if self.stage.is_some() && (action.opens_page() || matches!(action, Action::ShowSettings(true))) {
+            self.toggle_stage(ctx);
+        }
         match action {
             Action::Open(view) => self.open_view(view),
             Action::OpenSearch => self.open_search(),
@@ -286,6 +295,7 @@ impl App {
             Action::ToggleLyrics => self.toggle_lyrics(),
             Action::ShowPanel(panel) => self.show_side_panel(panel),
             Action::ToggleMiniPlayer => self.toggle_mini_player(ctx),
+            Action::ToggleStage => self.toggle_stage(ctx),
             Action::ShowSettings(show) => self.show_settings = show,
             Action::SettingsSection(section) => self.settings_section = section,
             Action::Switch(switch, on) => self.set_switch(ctx, switch, on),
@@ -450,6 +460,29 @@ mod tests {
         assert!(t.app.mini_player.is_none());
         assert!(matches!(&t.app.browse.view, View::Artist(artist) if artist.id == "27"));
         assert!(t.app.browse.artist_page.is_loading());
+    }
+
+    #[test]
+    fn the_full_screen_player_gives_way_to_pages_and_the_mini_player() {
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        t.app.mini_player = Some(egui::vec2(1200.0, 800.0));
+        t.update(Action::ToggleStage);
+        assert!(t.app.stage.is_some() && t.app.mini_player.is_none(), "from the mini player, full screen");
+        t.update(Action::Player(Cmd::Next));
+        assert!(t.app.stage.is_some(), "playback stays on the stage");
+        t.update(Action::OpenArtist(ArtistRef { id: "27".into(), name: "Daft Punk".into() }));
+        assert!(t.app.stage.is_none(), "a page leaves it");
+        assert!(matches!(&t.app.browse.view, View::Artist(artist) if artist.id == "27"));
+
+        t.update(Action::ToggleStage);
+        t.update(Action::ToggleMiniPlayer);
+        assert!(t.app.stage.is_none() && t.app.mini_player.is_none(), "out of full screen first");
+        t.app.stage_shortcut(&t.ctx, &mut Actions::default());
+        assert!(t.app.mini_player.is_some(), "then the mini player, the window's size kept");
+        t.update(Action::ToggleStage);
+        t.update(Action::ToggleStage);
+        assert!(t.app.stage.is_none() && t.app.mini_player.is_none(), "leaving goes back to the full window");
     }
 
     #[test]

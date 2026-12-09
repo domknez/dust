@@ -130,7 +130,8 @@ impl App {
         all.push(Command::new("Page", "Search", || vec![Action::OpenSearch]).keys(&shortcuts::label(&shortcuts::SEARCH)));
         all.push(Command::new("Page", "Lyrics", || vec![Action::ToggleLyrics]));
         all.push(Command::new("Window", "Settings", || vec![Action::ShowSettings(true)]).keys(&shortcuts::label(&shortcuts::SETTINGS)));
-        all.push(Command::new("Window", "Mini player", || vec![Action::ToggleMiniPlayer]));
+        all.push(Command::new("Window", "Mini player", || vec![Action::ToggleMiniPlayer]).keys(&shortcuts::label(&shortcuts::MINI_PLAYER)));
+        all.push(Command::new("Window", "Full-screen player", || vec![Action::ToggleStage]).keys(&shortcuts::label(&shortcuts::STAGE)));
         all.push(Command::new("Window", "Show the queue", || vec![Action::ShowPanel(Some(SidePanel::Queue))]));
         all.push(Command::new("Window", "Show the play history", || vec![Action::ShowPanel(Some(SidePanel::History))]));
         all.push(Command::new("Window", "Import a playlist…", || vec![Action::ImportPlaylist]));

@@ -17,6 +17,8 @@ pub const SEARCH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, K
 pub const SAVE_TO_CRATE: KeyboardShortcut = KeyboardShortcut::new(COMMAND_SHIFT, Key::S);
 /// The mini player, or back to the full window.
 pub const MINI_PLAYER: KeyboardShortcut = KeyboardShortcut::new(COMMAND_SHIFT, Key::M);
+/// The full-screen player.
+pub const STAGE: KeyboardShortcut = KeyboardShortcut::new(COMMAND_SHIFT, Key::F);
 /// The track playing onto the playlist used last.
 pub const ADD_TO_RECENT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
 /// Back and forward through pages: ⌘← / ⌘→, Alt+← / Alt+→ elsewhere.

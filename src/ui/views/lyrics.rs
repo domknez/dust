@@ -13,8 +13,19 @@ use crate::ui::widgets::text_left;
 use eframe::egui::{self, Key, RichText, Sense, Ui, vec2};
 use std::time::Duration;
 
-/// Lines wrap at this width, however wide the window.
-const MAX_WIDTH: f32 = 720.0;
+/// How lyrics are set: on their page, or in the full-screen player.
+pub(in crate::ui) struct LyricStyle {
+    pub synced: ty::Text,
+    pub plain: ty::Text,
+    /// Lines wrap at this width, however wide the room.
+    pub max_width: f32,
+    /// Space between synced lines.
+    pub gap: f32,
+    pub scroll_bar: bool,
+}
+
+/// The lyrics page's.
+const PAGE: LyricStyle = LyricStyle { synced: ty::LYRIC, plain: ty::LYRIC_PLAIN, max_width: 720.0, gap: 14.0, scroll_bar: true };
 
 /// Repaint at least this often while synced lyrics play.
 const MAX_WAIT: Duration = Duration::from_millis(500);
@@ -59,18 +70,37 @@ impl App {
             return;
         }
         self.load_lyrics(&track.id);
-        let LyricsState { loaded, scrolled_to, .. } = &mut self.lyrics;
-        match loaded {
-            Load::Idle | Load::Loading(_) => hint(ui, "Loading lyrics…"),
-            Load::Failed(e) => hint(ui, &format!("Couldn't load lyrics: {e}")),
-            Load::Ready(None) => hint(ui, "No lyrics for this track"),
-            Load::Ready(Some(lyrics)) if lyrics.synced.is_empty() => plain(ui, lyrics),
-            Load::Ready(Some(lyrics)) => synced(ui, st, lyrics, scrolled_to, acts),
+        if !self.show_lyrics(ui, st, &PAGE, acts) {
+            match &self.lyrics.loaded {
+                Load::Idle | Load::Loading(_) => hint(ui, "Loading lyrics…"),
+                Load::Failed(e) => hint(ui, &format!("Couldn't load lyrics: {e}")),
+                Load::Ready(_) => hint(ui, "No lyrics for this track"),
+            }
         }
     }
 
+    /// The lyrics of the track playing, if they're loaded ([`App::load_lyrics`]);
+    /// false (nothing drawn) otherwise.
+    pub(in crate::ui) fn show_lyrics(&mut self, ui: &mut Ui, st: &Status, style: &LyricStyle, acts: &mut Actions) -> bool {
+        let LyricsState { track, loaded, scrolled_to } = &mut self.lyrics;
+        if track.is_none() || track.as_ref() != st.track.as_ref().map(|t| &t.id) {
+            return false;
+        }
+        match loaded {
+            Load::Ready(Some(lyrics)) if lyrics.synced.is_empty() => plain(ui, lyrics, style),
+            Load::Ready(Some(lyrics)) => synced(ui, st, lyrics, style, scrolled_to, acts),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Whether `track`'s lyrics are loaded, and it has some.
+    pub(in crate::ui) fn lyrics_loaded(&self, track: &TrackId) -> bool {
+        self.lyrics.track.as_ref() == Some(track) && matches!(self.lyrics.loaded, Load::Ready(Some(_)))
+    }
+
     /// Fetch the lyrics of `track` unless they're loaded or loading.
-    fn load_lyrics(&mut self, track: &TrackId) {
+    pub(in crate::ui) fn load_lyrics(&mut self, track: &TrackId) {
         let state = &mut self.lyrics;
         // Shown on the lyrics page; nothing else to do about an error.
         let _ = state.loaded.poll();
@@ -86,14 +116,14 @@ impl App {
 
 /// Synced lyrics, the sung line lit and kept in view (`scrolled_to`: the line last
 /// scrolled to).
-fn synced(ui: &mut Ui, st: &Status, lyrics: &Lyrics, scrolled_to: &mut Option<usize>, acts: &mut Actions) {
+fn synced(ui: &mut Ui, st: &Status, lyrics: &Lyrics, style: &LyricStyle, scrolled_to: &mut Option<usize>, acts: &mut Actions) {
     let ms = (st.position * 1000.0) as u32;
     let current = lyrics.line_at(ms);
     let p = colors();
     let mut seek = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.set_max_width(MAX_WIDTH);
-        ui.spacing_mut().item_spacing.y = 14.0;
+    scroll_area(style).show(ui, |ui| {
+        ui.set_max_width(style.max_width);
+        ui.spacing_mut().item_spacing.y = style.gap;
         for (i, line) in lyrics.synced.iter().enumerate() {
             let now = current == Some(i);
             let color = if now {
@@ -104,7 +134,7 @@ fn synced(ui: &mut Ui, st: &Status, lyrics: &Lyrics, scrolled_to: &mut Option<us
                 p.dim
             };
             let text = if line.text.trim().is_empty() { "…" } else { &line.text };
-            let font = ty::LYRIC.font();
+            let font = style.synced.font();
             let resp = ui.add(egui::Label::new(RichText::new(text).font(font).color(color)).wrap().sense(Sense::click()));
             if resp.clicked() {
                 seek = Some(line.at_ms);
@@ -128,19 +158,28 @@ fn synced(ui: &mut Ui, st: &Status, lyrics: &Lyrics, scrolled_to: &mut Option<us
     }
 }
 
-fn plain(ui: &mut Ui, lyrics: &Lyrics) {
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.set_max_width(MAX_WIDTH);
+fn plain(ui: &mut Ui, lyrics: &Lyrics, style: &LyricStyle) {
+    scroll_area(style).show(ui, |ui| {
+        ui.set_max_width(style.max_width);
         ui.spacing_mut().item_spacing.y = 6.0;
         for line in &lyrics.plain {
             if line.trim().is_empty() {
                 ui.add_space(10.0);
             } else {
-                ui.add(egui::Label::new(RichText::new(line).font(ty::LYRIC_PLAIN.font()).color(colors().text)).wrap());
+                ui.add(egui::Label::new(RichText::new(line).font(style.plain.font()).color(colors().text)).wrap());
             }
         }
         credits(ui, lyrics);
     });
+}
+
+fn scroll_area(style: &LyricStyle) -> egui::ScrollArea {
+    let bar = if style.scroll_bar {
+        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+    } else {
+        egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+    };
+    egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_bar_visibility(bar)
 }
 
 fn credits(ui: &mut Ui, lyrics: &Lyrics) {

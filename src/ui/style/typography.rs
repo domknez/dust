@@ -69,6 +69,11 @@ pub const SECTION_TITLE: Text = Text::display(19.0);
 pub const LYRIC: Text = Text::display(24.0);
 /// Lyrics without timing.
 pub const LYRIC_PLAIN: Text = Text::new(17.0);
+/// The full-screen player: the track's title, its artist, synced and plain lyrics.
+pub const STAGE_TITLE: Text = Text::display(40.0);
+pub const STAGE_ARTIST: Text = Text::new(20.0);
+pub const STAGE_LYRIC: Text = Text::display(34.0);
+pub const STAGE_LYRIC_PLAIN: Text = Text::new(22.0);
 /// Taglines and larger supporting text.
 pub const LEAD: Text = Text::new(15.0);
 /// Track titles, buttons, navigation.

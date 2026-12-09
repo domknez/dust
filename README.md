@@ -168,6 +168,10 @@ and *Connect a Navidrome server*.
 - **Mini player**: a borderless always-on-top strip with cover, title, artist and the
   speaker it plays on, controls and a progress line along the bottom; drag it anywhere,
   make it narrower for just the title, times and play, double-click the cover to go back
+- **Full-screen player:** the player bar's full-screen button (or `⌘⇧F`, `⌘K`) fills
+  the screen with the cover over a background in its colour, the track, progress and
+  controls, and the lyrics beside it, the sung line lit; the controls and the pointer
+  fade while the mouse rests. Esc leaves
 
 **The app**
 

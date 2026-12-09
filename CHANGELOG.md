@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A full-screen player (the player bar's new button, `⌘⇧F` or `⌘K`): the cover large
+  over a background in its colour, with the lyrics beside it, the sung line lit. The
+  controls fade while the mouse rests; Esc leaves
+
 - Even out loudness, off unless you turn it on (Settings → *Sound*): quiet and loud
   tracks play at a similar level, by the loudness Deezer gives each song or a music
   server's ReplayGain tags. Your volume stays as you set it

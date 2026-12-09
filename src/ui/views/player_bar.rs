@@ -1,5 +1,5 @@
 //! Player bar, one row: now playing on the left; transport, times and progress in
-//! the middle; lyrics, queue, podcast speed (for an episode), the ⋯ menu, output
+//! the middle; full screen, lyrics, queue, podcast speed (for an episode), the ⋯ menu, output
 //! and volume on the right.
 
 use crate::model::{Likeable, Track, TrackId};
@@ -54,6 +54,10 @@ impl App {
             }
             if toggle_button(ui, Icon::Queue, self.side_panel.is_some()).on_hover_text("Queue and history").clicked() {
                 acts.push(Action::TogglePanel);
+            }
+            let hint = format!("Full screen ({})", crate::ui::shortcuts::label(&crate::ui::shortcuts::STAGE));
+            if toggle_button(ui, Icon::Expand, false).on_hover_text(hint).clicked() {
+                acts.push(Action::ToggleStage);
             }
             if self.prefs.lyrics && toggle_button(ui, Icon::Lyrics, self.browse.view == View::Lyrics).on_hover_text("Lyrics").clicked() {
                 acts.push(Action::ToggleLyrics);
@@ -253,7 +257,7 @@ impl App {
     }
 
     /// Click or drag to seek; the position follows the drag until release.
-    fn seek_slider(&mut self, ui: &mut Ui, slider: Rect, st: &Status, acts: &mut Actions) {
+    pub(in crate::ui) fn seek_slider(&mut self, ui: &mut Ui, slider: Rect, st: &Status, acts: &mut Actions) {
         let duration = st.track.as_ref().map_or(0.0, |t| t.duration as f64);
         let position = self.seek_drag.map(|f| f as f64 * duration).unwrap_or(st.position).min(duration);
         ui.scope_builder(UiBuilder::new().max_rect(slider), |ui| {

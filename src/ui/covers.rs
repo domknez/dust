@@ -3,7 +3,7 @@
 //! asked for as [`Art`]; the source in use says where they are.
 
 use crate::model::{Art, ArtResolver};
-use eframe::egui::{self, ColorImage, TextureHandle, TextureId, TextureOptions};
+use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureId, TextureOptions};
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -35,13 +35,15 @@ enum Slot {
     },
     Ready {
         tex: TextureHandle,
+        /// The picture's colour (see [`tint`]).
+        tint: Color32,
         bytes: usize,
         last_used: u64,
     },
 }
 
 enum Done {
-    Image(String, ColorImage),
+    Image(String, ColorImage, Color32),
     /// Not downloaded (the network), so worth another try later.
     Unreached(String),
     /// Downloaded, but not a picture dust can show.
@@ -87,6 +89,15 @@ impl Covers {
         self.get(&url)
     }
 
+    /// The colour of `art` at about `size` px, once it's loaded (as [`Covers::art`]
+    /// loads it); None until then.
+    pub fn tint(&self, art: &Art, size: u32) -> Option<Color32> {
+        match self.slots.get(&self.url(art, size)?) {
+            Some(Slot::Ready { tint, .. }) => Some(*tint),
+            _ => None,
+        }
+    }
+
     /// Start the fetching threads, once.
     fn start_workers(&mut self) {
         let Some(tx) = self.done_tx.take() else { return };
@@ -104,11 +115,11 @@ impl Covers {
         self.frame += 1;
         while let Ok(d) = self.done.try_recv() {
             match d {
-                Done::Image(url, img) => {
+                Done::Image(url, img, tint) => {
                     let bytes = img.pixels.len() * 4;
                     let tex = self.ctx.load_texture(&url, img, TextureOptions::LINEAR);
                     self.bytes += bytes;
-                    self.slots.insert(url, Slot::Ready { tex, bytes, last_used: self.frame });
+                    self.slots.insert(url, Slot::Ready { tex, tint, bytes, last_used: self.frame });
                 }
                 Done::Unreached(url) => {
                     self.slots.insert(url, Slot::Failed { retry_at: Some(Instant::now() + RETRY_AFTER) });
@@ -186,7 +197,10 @@ fn worker(queue: Queue, tx: Sender<Done>, agent: ureq::Agent, ctx: egui::Context
             }
         };
         let result = match fetch(&agent, &url) {
-            Fetched::Image(img) => Done::Image(url, img),
+            Fetched::Image(img) => {
+                let tint = tint(&img.pixels);
+                Done::Image(url, img, tint)
+            }
             Fetched::Unreached => Done::Unreached(url),
             Fetched::Unreadable => Done::Unreadable(url),
         };
@@ -259,6 +273,31 @@ fn decode_webp(bytes: &[u8]) -> Option<ColorImage> {
     image_from(&pixels, [width as usize, height as usize])
 }
 
+/// Pixels looked at for a picture's colour, at most.
+const TINT_SAMPLES: usize = 4096;
+
+/// A picture's colour: the average of its pixels, the colourful ones counting
+/// more than grey, so a white border or a black background doesn't win.
+fn tint(pixels: &[Color32]) -> Color32 {
+    let step = (pixels.len() / TINT_SAMPLES).max(1);
+    let (mut sum, mut weights) = ([0.0f32; 3], 0.0f32);
+    // Transparent parts aren't the picture.
+    for px in pixels.iter().step_by(step).filter(|px| px.a() >= 128) {
+        let [r, g, b, _] = px.to_array().map(f32::from);
+        let colourful = (r.max(g).max(b) - r.min(g).min(b)) / 255.0;
+        let weight = 0.05 + colourful * colourful;
+        for (s, c) in sum.iter_mut().zip([r, g, b]) {
+            *s += c * weight;
+        }
+        weights += weight;
+    }
+    if weights == 0.0 {
+        return Color32::GRAY;
+    }
+    let [r, g, b] = sum.map(|s| (s / weights).round() as u8);
+    Color32::from_rgb(r, g, b)
+}
+
 /// An image from 1 (grey), 3 (RGB) or 4 (RGBA) bytes per pixel.
 fn image_from(pixels: &[u8], size: [usize; 2]) -> Option<ColorImage> {
     let area = size[0] * size[1];
@@ -303,13 +342,24 @@ mod tests {
         let third = BUDGET_BYTES / 3 + 1;
         for (i, url) in ["old", "middle", "new"].into_iter().enumerate() {
             let tex = ctx.load_texture(url, ColorImage::new([1, 1], vec![egui::Color32::BLACK]), TextureOptions::LINEAR);
-            c.slots.insert(url.into(), Slot::Ready { tex, bytes: third, last_used: i as u64 });
+            c.slots.insert(url.into(), Slot::Ready { tex, tint: Color32::BLACK, bytes: third, last_used: i as u64 });
         }
         c.bytes = 3 * third;
         c.frame = 10;
         c.evict();
         assert!(c.bytes <= EVICT_TO);
         assert!(!c.slots.contains_key("old") && c.slots.contains_key("new"));
+    }
+
+    #[test]
+    fn a_pictures_colour_leans_to_its_colourful_part() {
+        let red = Color32::from_rgb(200, 30, 30);
+        assert_eq!(tint(&[red; 16]), red);
+        let mut framed = vec![Color32::WHITE; 12];
+        framed.extend([red; 4]);
+        let t = tint(&framed);
+        assert!(t.r() > t.g() + 60 && t.r() > t.b() + 60, "a red picture in a white frame is red: {t:?}");
+        assert_eq!(tint(&[]), Color32::GRAY);
     }
 
     /// A 2×1 RGB PNG: one red, one green pixel.

@@ -164,6 +164,10 @@ pub struct App {
     pub(super) unmuted_volume: f32,
     /// In mini player mode: the full window's size, restored on the way back.
     pub(super) mini_player: Option<egui::Vec2>,
+    /// The full-screen player, while it shows.
+    pub(super) stage: Option<super::views::Stage>,
+    /// The mini player was asked for on the stage: it comes once out of full screen.
+    pub(super) mini_player_after_stage: bool,
 
     // Settings
     /// Saved preferences (quality, theme, the sidebar's playlist list, the last
@@ -270,6 +274,8 @@ impl App {
             volume_drag: None,
             unmuted_volume: prefs.volume,
             mini_player: None,
+            stage: None,
+            mini_player_after_stage: false,
             restore_output: prefs.output.clone(),
             updates: Updates::new(prefs.auto_update),
             prefs,
@@ -711,9 +717,10 @@ impl App {
             acts.push(Action::Player(Cmd::Toggle));
         }
         self.mini_player_shortcut(ctx, acts);
+        self.stage_shortcut(ctx, acts);
         self.add_to_recent_shortcut(ctx, st, acts);
         self.crate_shortcut(ctx, st, acts);
-        if self.mini_player.is_none() {
+        if self.mini_player.is_none() && self.stage.is_none() {
             self.history_input(ctx, acts);
             self.settings_shortcut(ctx, acts);
             self.nav_shortcuts(ctx, acts);
@@ -830,6 +837,11 @@ impl eframe::App for App {
         let p = colors();
         if self.mini_player.is_some() {
             egui::CentralPanel::default().frame(panel_frame(p.bar, Margin::ZERO)).show(ui, |ui| self.mini_player(ui, &st, &mut acts));
+            self.apply(&ctx, acts);
+            return;
+        }
+        if self.stage.is_some() {
+            egui::CentralPanel::default().frame(panel_frame(p.bg, Margin::ZERO)).show(ui, |ui| self.stage(ui, &st, &mut acts));
             self.apply(&ctx, acts);
             return;
         }
