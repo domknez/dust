@@ -77,9 +77,16 @@ struct Handoff {
     next: Track,
 }
 
+/// How much a song whose loudness isn't known is turned down with loudness evened
+/// out (dB): about what a typical modern master needs, so it doesn't stand out
+/// among the songs turned down to the reference.
+const UNKNOWN_GAIN: f32 = -5.0;
+
 /// The previous track playing out under the new one during a crossfade.
 struct Outgoing {
     stream: Box<dyn Playback>,
+    /// Its own loudness level (see [`dsp::level`]).
+    level: f32,
     /// Decoded and not mixed in yet.
     buf: Vec<i16>,
     /// Frames of the fade mixed so far, and in all.
@@ -144,6 +151,8 @@ pub struct Engine {
     /// Seconds each track blends into the next; 0 for none.
     crossfade: f64,
     outgoing: Option<Outgoing>,
+    /// Turn each track up or down to dust's reference loudness (its `gain`).
+    even_loudness: bool,
     eq: Equalizer,
     /// How fast episodes play, and the stretcher doing it while one plays at
     /// other than 1.
@@ -190,6 +199,7 @@ impl Engine {
             awake: None,
             crossfade: 0.0,
             outgoing: None,
+            even_loudness: false,
             eq: Equalizer::default(),
             podcast_speed: 1.0,
             stretcher: None,
@@ -295,6 +305,7 @@ impl Engine {
                 }
             }
             Cmd::Crossfade(secs) => self.crossfade = f64::from(secs.max(0.0)),
+            Cmd::EvenLoudness(on) => self.even_loudness = on,
             Cmd::Eq(Some(gains)) => self.eq.set(gains),
             Cmd::Eq(None) => self.eq.clear(),
             Cmd::Speed(speed) => self.set_speed(f64::from(speed.clamp(0.5, 3.0))),
@@ -617,6 +628,15 @@ impl Engine {
             s.reset();
         }
         self.start_listen(track);
+        self.log_loudness(track);
+    }
+
+    fn log_loudness(&self, track: &Track) {
+        if self.even_loudness && !track.is_episode() {
+            let db = track.gain.unwrap_or(UNKNOWN_GAIN);
+            let known = if track.gain.is_some() { "" } else { " (loudness unknown)" };
+            log_debug!("{} – {}: loudness evened out by {db:+.1} dB{known}", track.artist, track.title);
+        }
     }
 
     /// Start counting the current stream as a listen of `track`.
@@ -730,8 +750,9 @@ impl Engine {
         if fade {
             let left = (f64::from(previous.duration) - ended_at).clamp(0.5, self.crossfade);
             log_debug!("{} – {}: crossfading into the preloaded {} over {left:.1} s", previous.artist, previous.title, next.id);
-            self.outgoing =
-                old.map(|stream| Outgoing { stream, buf: Vec::new(), done: 0, total: (left * f64::from(RATE)) as usize, broken: false });
+            let level = self.level_of(Some(&previous));
+            let total = (left * f64::from(RATE)) as usize;
+            self.outgoing = old.map(|stream| Outgoing { stream, level, buf: Vec::new(), done: 0, total, broken: false });
         } else {
             log_debug!("{} – {} ended; switching to the preloaded {} without draining", previous.artist, previous.title, next.id);
         }
@@ -739,6 +760,7 @@ impl Engine {
         if let Some(s) = self.stretcher.as_mut() {
             s.reset();
         }
+        self.log_loudness(&next);
         self.handoff = Some(Handoff { track: previous, index, ended_at, starts_at, next });
         true
     }
@@ -952,6 +974,7 @@ impl Engine {
             // What the stretcher still holds is the episode's last moments.
             if let Some(s) = self.stretcher.as_mut().filter(|s| s.held() > 0) {
                 s.finish(&mut self.pending);
+                self.level_pending();
                 self.eq.process(&mut self.pending);
                 return;
             }
@@ -1049,6 +1072,7 @@ impl Engine {
         if let Some(s) = self.stretcher.as_mut() {
             s.process(&mut self.pending);
         }
+        self.level_pending();
         self.mix_outgoing();
         self.eq.process(&mut self.pending);
         // All of it held back by the stretcher: it's decoded, all the same.
@@ -1057,6 +1081,21 @@ impl Engine {
         {
             stream.set_written(self.pending_end);
         }
+    }
+
+    /// How much `track` is turned up or down: by its `gain` with loudness evened
+    /// out, else (or with no `gain`) not at all.
+    fn level_of(&self, track: Option<&Track>) -> f32 {
+        match track {
+            Some(t) if self.even_loudness => dsp::level_factor(t.gain.unwrap_or(if t.is_episode() { 0.0 } else { UNKNOWN_GAIN })),
+            _ => 1.0,
+        }
+    }
+
+    /// Turn what's decoded of the current track up or down (see [`Engine::level_of`]).
+    fn level_pending(&mut self) {
+        let level = self.level_of(self.queue.current());
+        dsp::level(&mut self.pending, level);
     }
 
     /// Mix the track crossfading out into `pending`, and let it go once the fade
@@ -1075,7 +1114,7 @@ impl Engine {
             }
         }
         let take = need.min(out.buf.len());
-        dsp::crossfade(&mut self.pending, &out.buf[..take], out.done, out.total);
+        dsp::crossfade(&mut self.pending, &out.buf[..take], out.level, out.done, out.total);
         out.buf.drain(..take);
         out.done += need / 2;
         let ended = out.buf.is_empty() && (out.broken || out.stream.finished());
@@ -2483,6 +2522,38 @@ mod tests {
         assert!(e.outgoing.is_none(), "and lets go once it ends");
         assert_eq!(now_playing(&e), Some(2));
         play_out(&mut e);
+    }
+
+    #[test]
+    fn evening_out_loudness_turns_each_track_by_its_own_gain() {
+        let (mut e, _, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Crossfade(3.0));
+        let quiet = Track { gain: Some(6.0), ..album_track(1, 10, "a") };
+        let loud = Track { gain: Some(-6.0), ..album_track(2, 10, "b") };
+        e.handle(Cmd::Play(vec![quiet, loud, track(3, 10)], 0));
+        let decoded = |e: &mut Engine| {
+            e.pending = vec![10_000, -10_000];
+            e.process();
+            std::mem::take(&mut e.pending)
+        };
+        assert_eq!(decoded(&mut e), [10_000, -10_000], "off: as mastered");
+
+        e.handle(Cmd::EvenLoudness(true));
+        let up = decoded(&mut e);
+        assert!(up[0] > 15_000 && up[0] < i16::MAX && up[1] == -up[0], "the quiet one turned up, rounded off: {up:?}");
+
+        step_until_playing(&mut e, 2);
+        let out = e.outgoing.as_mut().expect("crossfading");
+        assert!((out.level - dsp::level_factor(6.0)).abs() < 1e-6, "the old track keeps its own level");
+        out.buf.clear();
+        out.done = out.total;
+        assert_eq!(decoded(&mut e), [5012, -5012], "the loud one turned down");
+
+        e.handle(Cmd::Next);
+        let unknown = (10_000.0 * dsp::level_factor(UNKNOWN_GAIN)).round() as i16;
+        assert_eq!(decoded(&mut e), [unknown, -unknown], "a song of unknown loudness turned down like a typical one");
+        e.handle(Cmd::Play(vec![episode(4, 10)], 0));
+        assert_eq!(decoded(&mut e), [10_000, -10_000], "an episode as it is");
     }
 
     #[test]

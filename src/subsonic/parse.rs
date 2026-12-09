@@ -3,8 +3,8 @@
 
 use super::api;
 use crate::model::{
-    Art, ArtistRef, Item, ItemKind, LyricLine, Lyrics, Origin, Playlist, PlaylistId, ReleaseInfo, ReleaseKind, Result, Section, ServerSong,
-    Track, TrackId,
+    Art, ArtistRef, Item, ItemKind, LyricLine, Lyrics, Origin, Playlist, PlaylistId, REFERENCE_ABOVE_REPLAYGAIN, ReleaseInfo, ReleaseKind,
+    Result, Section, ServerSong, Track, TrackId,
 };
 use serde_json::Value;
 
@@ -18,8 +18,8 @@ pub fn response(mut body: Value) -> Result<Value> {
     Err(api(if message.is_empty() { format!("server error {}", r["error"]["code"]) } else { message }))
 }
 
-use crate::source::json::number;
 pub use crate::source::json::text;
+use crate::source::json::{decimal, number};
 
 /// The entries under `key`, which servers send as a list (or, with one entry, an
 /// object).
@@ -71,8 +71,18 @@ pub fn song(v: &Value) -> Option<Track> {
         art: cover(v),
         available: true,
         available_from: String::new(),
+        gain: gain(&v["replayGain"]),
         origin: Origin::Server(ServerSong { suffix: text(&v["suffix"]).to_lowercase() }),
     })
+}
+
+/// The turn a song's OpenSubsonic `replayGain` asks for (Navidrome reads it from
+/// the file's tags; 0 is what some servers say for none). Up only as far as its
+/// `trackPeak` (1 is full scale) leaves room; not at all without one.
+fn gain(replay_gain: &Value) -> Option<f32> {
+    let gain = decimal(&replay_gain["trackGain"]).filter(|g| *g != 0.0)? as f32 + REFERENCE_ABOVE_REPLAYGAIN;
+    let room = decimal(&replay_gain["trackPeak"]).filter(|p| *p > 0.0).map_or(0.0, |peak| -20.0 * peak.log10() as f32);
+    Some(gain.min(room.max(0.0)))
 }
 
 pub fn songs(values: Vec<&Value>) -> Vec<Track> {
@@ -319,6 +329,13 @@ mod tests {
         assert_eq!(songs(list(starred, "song"))[0].title, "Echo");
         assert_eq!(albums(list(starred, "album")).len(), 1);
         assert_eq!(artists_items(list(starred, "artist")).len(), 1);
+        assert_eq!(songs(list(found, "song"))[0].gain, None, "no ReplayGain tags");
+        let gain = |rg: Value| song(&json!({"id": "s1", "replayGain": rg})).unwrap().gain;
+        assert_eq!(gain(json!({"trackGain": -7.5, "albumGain": -6.0})), Some(-3.5), "ReplayGain, 4 dB up to dust's reference");
+        assert_eq!(gain(json!({"trackGain": 2.0})), Some(0.0), "not up without knowing the peaks");
+        let up = gain(json!({"trackGain": 4.0, "trackPeak": 0.5})).unwrap();
+        assert!((up - 6.02).abs() < 0.01, "up as far as the peaks leave room: {up}");
+        assert_eq!(gain(json!({"trackGain": 0, "trackPeak": 0.9})), None, "0: none known");
         // An empty result is an empty object.
         assert!(list(&fixture("top_songs")["topSongs"], "song").is_empty());
     }

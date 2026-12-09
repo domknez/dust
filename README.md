@@ -121,6 +121,12 @@ and *Connect a Navidrome server*.
   encoders add at the start and end is cut). Settings → *Sound* sets a crossfade of up
   to 12 seconds, each track blending into the next; never between tracks of the same
   album, so albums still play gapless
+- **Even out loudness** (off unless you turn it on): Settings → *Sound* plays quiet
+  and loud tracks at a similar level, by the loudness Deezer gives each song (a music
+  server's ReplayGain tags). Loud tracks are turned down; a quiet one is turned up
+  only as far as its peaks leave room (a server's `trackPeak`; Deezer doesn't say, so
+  its songs are only turned down). Each side of a crossfade keeps its own level, and
+  your volume stays as you set it
 - **Equalizer:** five bands (60 Hz to 12 kHz, ±12 dB) and presets (Flat, Bass,
   Treble, Vocal, Loudness) in Settings → *Sound*, for this computer and AirPlay
   speakers alike; the level drops by the biggest boost, so nothing clips
@@ -313,7 +319,7 @@ a list of sections on the left:
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for
   the source in use (on by default), and on Deezer *Not played*
-- **Sound:** crossfade and the equalizer, with its curve
+- **Sound:** crossfade, even loudness and the equalizer, with its curve
 - **Features & sidebar:** turn off the parts of dust you don't use: the **Crate** (with
   new releases going in it), the **play history** (no plays recorded; the history tab,
   the new-to-you marks go too), **lyrics** and **artist genres** (no MusicBrainz

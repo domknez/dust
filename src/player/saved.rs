@@ -115,7 +115,7 @@ pub(crate) fn encode_track(t: &Track) -> Value {
         Origin::Episode(episode) => (None, Some(episode), None),
         Origin::Server(server) => (None, None, Some(server)),
     };
-    json!({
+    let mut v = json!({
         "id": t.id.as_str().parse::<u64>().map_or_else(|_| json!(t.id.as_str()), Value::from),
         "title": t.title,
         "artist": t.artist,
@@ -130,7 +130,12 @@ pub(crate) fn encode_track(t: &Track) -> Value {
         "available_from": t.available_from,
         "episode": episode.map(|e| json!({"url": e.url, "show_id": e.show_id, "published": e.published})),
         "server": server.map(|s| json!({"id": t.id.as_str(), "suffix": s.suffix})),
-    })
+    });
+    // Only where known: files from before 0.43 don't have it.
+    if let Some(gain) = t.gain {
+        v["gain"] = json!(gain);
+    }
+    v
 }
 
 pub(crate) fn decode_track(v: &Value) -> Option<Track> {
@@ -176,6 +181,7 @@ pub(crate) fn decode_track(v: &Value) -> Option<Track> {
         // Files from before 0.10 didn't record it; those tracks were playable then.
         available: v["available"].as_bool().unwrap_or(true),
         available_from: s("available_from"),
+        gain: v["gain"].as_f64().map(|g| g as f32),
         origin,
     })
 }
@@ -204,6 +210,7 @@ mod tests {
             artists: vec![ArtistRef { id: "27".into(), name: "A".into() }],
             album_id: "302127".into(),
             art: Art::new("cover/md5"),
+            gain: Some(-2.5),
             origin: Origin::Deezer(DeezerSong { token: "tok".into(), fallback: Some((9, "tok2".into())) }),
             ..Track::test(id)
         }

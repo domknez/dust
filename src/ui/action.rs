@@ -118,6 +118,8 @@ pub enum Action {
     Quality(Quality),
     /// Seconds each track blends into the next; 0 for none.
     Crossfade(u8),
+    /// Turn each track up or down to the same loudness, or play them as mastered.
+    EvenLoudness(bool),
     /// Turn the equalizer on or off.
     Eq(bool),
     /// The equalizer's band gains (dB).
@@ -291,6 +293,7 @@ impl App {
             Action::ToggleSidebarPlaylists => self.prefs.update(|p| p.sidebar_playlists = !p.sidebar_playlists),
             Action::Quality(quality) => self.set_quality(quality),
             Action::Crossfade(secs) => self.set_crossfade(secs),
+            Action::EvenLoudness(on) => self.set_even_loudness(on),
             Action::Eq(on) => self.set_eq(Some(on), None),
             Action::EqGains(gains) => self.set_eq(None, Some(gains)),
             Action::PodcastSpeed(speed) => self.set_podcast_speed(speed),

@@ -229,6 +229,7 @@ impl App {
         player.send(Cmd::Shuffle(prefs.shuffle));
         player.send(Cmd::Repeat(prefs.repeat));
         player.send(Cmd::Crossfade(f32::from(prefs.crossfade)));
+        player.send(Cmd::EvenLoudness(prefs.even_loudness));
         player.send(Cmd::Eq(prefs.eq_on.then_some(prefs.eq)));
         player.send(Cmd::Speed(prefs.podcast_speed));
         let sync_dir = prefs.sync_folder.as_ref().filter(|_| !prefs.device.is_empty()).map(|f| SyncDir::new(f, &prefs.device));
@@ -523,6 +524,11 @@ impl App {
         let secs = secs.min(crate::settings::MAX_CROSSFADE);
         self.player.send(Cmd::Crossfade(f32::from(secs)));
         self.prefs.update(|p| p.crossfade = secs);
+    }
+
+    pub(super) fn set_even_loudness(&mut self, on: bool) {
+        self.player.send(Cmd::EvenLoudness(on));
+        self.prefs.update(|p| p.even_loudness = on);
     }
 
     /// Turn the equalizer on or off, and/or set its bands (setting them turns it on).
@@ -1164,16 +1170,20 @@ mod tests {
         let mut t = TestApp::new("");
         t.sent();
         t.update(Action::Crossfade(40));
+        t.update(Action::EvenLoudness(true));
         t.update(Action::EqGains([2.0, 0.0, 0.0, 0.0, -3.0]));
         t.update(Action::Eq(false));
         t.update(Action::PodcastSpeed(1.25));
         let sent = t.sent();
         assert!(
-            matches!(sent[..], [Cmd::Crossfade(12.0), Cmd::Eq(Some([2.0, 0.0, 0.0, 0.0, -3.0])), Cmd::Eq(None), Cmd::Speed(1.25)]),
+            matches!(
+                sent[..],
+                [Cmd::Crossfade(12.0), Cmd::EvenLoudness(true), Cmd::Eq(Some([2.0, 0.0, 0.0, 0.0, -3.0])), Cmd::Eq(None), Cmd::Speed(1.25)]
+            ),
             "the longest crossfade; moving a band turns the equalizer on"
         );
         let p = &t.app.prefs;
-        assert_eq!((p.crossfade, p.eq_on, p.eq[4], p.podcast_speed), (12, false, -3.0, 1.25));
+        assert_eq!((p.crossfade, p.even_loudness, p.eq_on, p.eq[4], p.podcast_speed), (12, true, false, -3.0, 1.25));
     }
 
     #[test]
@@ -1187,6 +1197,7 @@ mod tests {
                     Cmd::Shuffle(true),
                     Cmd::Repeat(Repeat::All),
                     Cmd::Crossfade(5.0),
+                    Cmd::EvenLoudness(false),
                     Cmd::Eq(Some([3.0, 0.0, 0.0, 0.0, 0.0])),
                     Cmd::Speed(1.5)
                 ]

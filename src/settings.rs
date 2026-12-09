@@ -46,6 +46,8 @@ pub struct Prefs {
     pub volume: f32,
     /// Seconds each track blends into the next; 0 for none.
     pub crossfade: u8,
+    /// Turn each track up or down to dust's reference loudness (off: as mastered).
+    pub even_loudness: bool,
     /// The equalizer is on, with these band gains (dB).
     pub eq_on: bool,
     pub eq: crate::player::dsp::eq::Gains,
@@ -117,6 +119,7 @@ impl Prefs {
             output: get("output").filter(|o| !o.is_empty()).map(str::to_string),
             volume: get("volume").and_then(|v| v.parse::<f32>().ok()).map_or(0.5, |v| v.clamp(0.0, 1.0)),
             crossfade: get("crossfade").and_then(|v| v.parse::<u8>().ok()).map_or(0, |v| v.min(MAX_CROSSFADE)),
+            even_loudness: get("even_loudness") == Some("true"),
             eq_on: get("eq_on") == Some("true"),
             eq: get("eq").and_then(parse_gains).unwrap_or_default(),
             podcast_speed: get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| PODCAST_SPEEDS.contains(v)).unwrap_or(1.0),
@@ -170,7 +173,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 29] {
+    fn values(&self) -> [(&'static str, String); 30] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -183,6 +186,7 @@ impl Prefs {
             ("volume", format!("{:.3}", self.volume)),
             ("crossfade", self.crossfade.to_string()),
             ("eq_on", flag(self.eq_on)),
+            ("even_loudness", flag(self.even_loudness)),
             ("eq", self.eq.iter().map(|g| format!("{g}")).collect::<Vec<_>>().join(",")),
             ("podcast_speed", format!("{}", self.podcast_speed)),
             ("auto_update", flag(self.auto_update)),
@@ -248,7 +252,7 @@ mod tests {
     use super::*;
 
     /// A file as dust writes it.
-    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
+    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
                          notify_tracks=true\noutput=Kitchen\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
@@ -267,6 +271,7 @@ mod tests {
         assert_eq!(p.output.as_deref(), Some("Kitchen"));
         assert_eq!(p.volume, 0.25);
         assert_eq!((p.crossfade, p.eq_on, p.eq, p.podcast_speed), (6, true, [4.0, 0.0, -1.5, 0.0, 2.0], 1.5));
+        assert!(p.even_loudness);
         assert_eq!(p.recent_playlists, [PlaylistId::new("12"), PlaylistId::new("ab-3")]);
         assert_eq!((p.sync_folder.as_deref(), p.device.as_str()), (Some(Path::new("/Users/me/Dropbox")), "Air-3f2a"));
         assert_eq!((p.remote_on, p.remote_key.as_str(), p.remote_port), (true, "5f0c9e2a7b114d3e8a6f0b9c2d4e6f81", 47801));
@@ -297,6 +302,7 @@ mod tests {
         assert!(!p.results_list, "results as a grid at first");
         assert_eq!(p.crossfade, MAX_CROSSFADE);
         assert!(!p.eq_on && p.eq == [0.0; 5], "no equalizer until asked for, and a broken one is flat");
+        assert!(!p.even_loudness, "loudness as mastered until asked for");
         assert_eq!(p.podcast_speed, 1.0);
         assert!(p.sync_folder.is_none() && p.device.is_empty());
         assert!(!p.remote_on && p.remote_key.is_empty() && p.remote_port == REMOTE_PORT, "no remote until asked for");

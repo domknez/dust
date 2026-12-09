@@ -101,6 +101,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Account, "Report listens", "share listening plays server scrobble history", Needs::Nothing),
     (Section::Account, "Not played", "don't play ban blocked dislike tracks artists flow", Needs::Bans),
     (Section::Sound, "Crossfade", "fade gapless blend transition", Needs::Nothing),
+    (Section::Sound, "Even out loudness", "normalize normalise volume level replaygain loud quiet", Needs::Nothing),
     (Section::Sound, "Equalizer", "eq bass treble vocal loudness presets", Needs::Nothing),
     (Section::Features, "Crate", "save later notes", Needs::Nothing),
     (Section::Features, "New releases to the Crate", "alerts albums singles", Needs::Releases),
@@ -362,7 +363,7 @@ impl App {
         note(ui, "Flow, mixes and Crate radio leave these out; so does Deezer's own app, as it's the same list.");
     }
 
-    /// The crossfade and the equalizer.
+    /// The crossfade, loudness and the equalizer.
     fn sound_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         widgets::caption(ui, "CROSSFADE");
         let secs = self.prefs.crossfade;
@@ -375,6 +376,17 @@ impl App {
             }
         }
         note(ui, "Each track blends into the next. Not between tracks of the same album: those play gapless, as recorded.");
+        ui.add_space(14.0);
+
+        widgets::caption(ui, "LOUDNESS");
+        let even = self.prefs.even_loudness;
+        if widgets::switch_row(ui, "Even out loudness", Some("Quiet and loud tracks play at a similar level"), even, true).clicked() {
+            acts.push(Action::EvenLoudness(!even));
+        }
+        note(
+            ui,
+            "By how loud Deezer or your server says each track is. Off, tracks play as mastered; your volume stays as you set it either way.",
+        );
         ui.add_space(14.0);
 
         widgets::caption(ui, "EQUALIZER");

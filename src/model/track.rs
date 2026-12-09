@@ -28,9 +28,18 @@ pub struct Track {
     pub available: bool,
     /// When it becomes streamable (`YYYY-MM-DD`), if the source says; empty otherwise.
     pub available_from: String,
+    /// How much to turn the track up or down (dB) to play at dust's reference
+    /// loudness, when its source says how loud it is: up only as far as its peaks
+    /// leave room, so nothing is squashed.
+    pub gain: Option<f32>,
     /// What the track's source needs to play it.
     pub origin: Origin,
 }
+
+/// dust's reference loudness sits this far (dB) above ReplayGain's (−14 LUFS,
+/// like Spotify's "Normal", rather than −18): most tracks are turned down a
+/// little, few up.
+pub const REFERENCE_ABOVE_REPLAYGAIN: f32 = 4.0;
 
 impl Track {
     pub fn is_episode(&self) -> bool {
@@ -68,6 +77,7 @@ impl Track {
             art: None,
             available: true,
             available_from: String::new(),
+            gain: None,
             origin: Origin::Deezer(DeezerSong::default()),
         }
     }

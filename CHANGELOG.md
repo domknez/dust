@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Even out loudness, off unless you turn it on (Settings → *Sound*): quiet and loud
+  tracks play at a similar level, by the loudness Deezer gives each song or a music
+  server's ReplayGain tags. Your volume stays as you set it
+
 ## 0.42.0 (2026-12-08)
 
 - Settings, rearranged into seven sections: *General*, *Account* (who's logged in,

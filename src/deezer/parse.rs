@@ -2,12 +2,12 @@
 
 use super::images::art;
 use crate::model::{
-    AlbumInfo, Art, ArtistPage, ArtistRef, Ban, BanEntry, DeezerSong, Episode, Item, ItemKind, Origin, Playlist, PlaylistId, Release,
-    ReleaseGroup, ReleaseInfo, ReleaseKind, Section, Track, TrackId,
+    AlbumInfo, Art, ArtistPage, ArtistRef, Ban, BanEntry, DeezerSong, Episode, Item, ItemKind, Origin, Playlist, PlaylistId,
+    REFERENCE_ABOVE_REPLAYGAIN, Release, ReleaseGroup, ReleaseInfo, ReleaseKind, Section, Track, TrackId,
 };
 use serde_json::Value;
 
-pub use crate::source::json::{number, text};
+pub use crate::source::json::{decimal, number, text};
 
 /// One of Deezer's ids (written out by [`TrackId`] and [`PlaylistId`]) as the API
 /// takes it: the number it is.
@@ -55,8 +55,16 @@ pub fn track(v: &Value) -> Option<Track> {
         art: art("cover", &text(&v["ALB_PICTURE"])),
         available: !blocked,
         available_from,
+        gain: gain(&v["GAIN"]),
         origin: Origin::Deezer(DeezerSong { token, fallback }),
     })
+}
+
+/// The turn a song's `GAIN` asks for. Deezer's `GAIN` is how loud the song is; its
+/// ReplayGain is `-(GAIN + 18.4)` dB (what deemix writes into files). Down only:
+/// Deezer doesn't say how high the peaks go, so turned up, they might not fit.
+fn gain(v: &Value) -> Option<f32> {
+    decimal(v).filter(|g| *g != 0.0).map(|g| (-(g as f32 + 18.4) + REFERENCE_ABOVE_REPLAYGAIN).min(0.0))
 }
 
 /// A podcast episode, if it can be played (it has its own audio file).
@@ -80,6 +88,7 @@ pub fn episode(v: &Value) -> Option<Track> {
         art: art("talk", &text(&v["SHOW_ART_MD5"])),
         available: v["AVAILABLE"].as_bool() != Some(false),
         available_from: String::new(),
+        gain: None,
         origin: Origin::Episode(Episode { url, show_id: text(&v["SHOW_ID"]), published }),
     })
 }
@@ -653,6 +662,16 @@ mod tests {
         assert_eq!((t.title.as_str(), t.artist.as_str(), t.duration), ("Song (Live)", "A, B", 180));
         assert_eq!(t.origin, Origin::Deezer(DeezerSong { token: "tok".into(), fallback: Some((8, "tok2".into())) }));
         assert!(track(&json!({"SNG_ID": "-5", "TRACK_TOKEN": "x"})).is_none());
+    }
+
+    #[test]
+    fn a_songs_loudness_becomes_how_much_to_turn_it() {
+        let gain = |g: Value| track(&json!({"SNG_ID": "7", "TRACK_TOKEN": "tok", "GAIN": g})).unwrap().gain;
+        // Daft Punk's "Harder, Better, Faster, Stronger" and Eminem's "Without Me".
+        assert!((gain(json!("-12.4")).unwrap() - -2.0).abs() < 1e-4);
+        assert!((gain(json!(-8.7)).unwrap() - -5.7).abs() < 1e-4);
+        assert_eq!(gain(json!("-17.0")), Some(0.0), "a quiet one isn't turned up: its peaks may not fit");
+        assert_eq!((gain(json!("")), gain(json!("0")), gain(Value::Null)), (None, None, None), "unknown");
     }
 
     #[test]

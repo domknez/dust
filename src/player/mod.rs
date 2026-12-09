@@ -115,6 +115,9 @@ pub enum Cmd {
     /// Blend each track's last this many seconds into the next one's start; 0 cuts
     /// straight over (tracks of the same album always do, so they play gapless).
     Crossfade(f32),
+    /// Turn each track up or down to dust's reference loudness, by the `gain` its
+    /// source gives it.
+    EvenLoudness(bool),
     /// The equalizer's band gains (dB, see [`dsp::eq::BANDS`]); None turns it off.
     Eq(Option<dsp::eq::Gains>),
     /// How fast podcast episodes play (1 is as recorded); music always plays at 1.
