@@ -154,7 +154,7 @@ mod win {
     /// What the window's message handler shares with the UI thread.
     struct Shared {
         player: PlayerHandle,
-        ctx: egui::Context,
+        ctx: eframe::egui::Context,
         /// The taskbar made the window's button (at the start, or after Explorer
         /// restarted): the buttons go on it.
         add: AtomicBool,
@@ -303,13 +303,13 @@ mod win {
         let shared = unsafe { &*(shared as *const Shared) };
         if msg == WM_COMMAND && (wparam.0 >> 16) as u32 & 0xffff == THBN_CLICKED {
             let cmd = match wparam.0 as u32 & 0xffff {
-                PREVIOUS => Some(Cmd::Prev),
-                TOGGLE => Some(Cmd::Toggle),
-                NEXT => Some(Cmd::Next),
+                PREVIOUS => Some(("previous", Cmd::Prev)),
+                TOGGLE => Some(("play/pause", Cmd::Toggle)),
+                NEXT => Some(("next", Cmd::Next)),
                 _ => None,
             };
-            if let Some(cmd) = cmd {
-                log_debug!("taskbar button: {cmd:?}");
+            if let Some((name, cmd)) = cmd {
+                log_debug!("taskbar button: {name}");
                 shared.player.send(cmd);
                 return LRESULT(0);
             }
