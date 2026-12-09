@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.44.0 (2026-12-09)
+
 - Windows: previous, play/pause and next buttons under dust's thumbnail when you
   hover its taskbar icon, drawn light or dark to match the taskbar
 
