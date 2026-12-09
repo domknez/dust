@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.0 (2026-12-09)
+
 - A full-screen player (the player bar's new button, `⌘⇧F` or `⌘K`): the cover large
   over a background in its colour, with the lyrics beside it, the sung line lit. The
   controls fade while the mouse rests; Esc leaves
@@ -9,6 +11,8 @@
 - Even out loudness, off unless you turn it on (Settings → *Sound*): quiet and loud
   tracks play at a similar level, by the loudness Deezer gives each song or a music
   server's ReplayGain tags. Your volume stays as you set it
+- Back from the mini player, the window's traffic lights sit over the sidebar again
+  rather than in a title bar of their own
 
 ## 0.42.0 (2026-12-08)
 
