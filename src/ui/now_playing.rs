@@ -100,9 +100,9 @@ fn on_event(player: &PlayerHandle, event: MediaControlEvent) {
     });
 }
 
-/// Windows' media session is tied to a window.
+/// The window's handle: Windows' media session and taskbar buttons are tied to it.
 #[cfg(windows)]
-fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_void> {
+pub(super) fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_void> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match cc.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut std::ffi::c_void),
@@ -111,6 +111,6 @@ fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_vo
 }
 
 #[cfg(not(windows))]
-fn window_handle(_: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_void> {
+pub(super) fn window_handle(_: &eframe::CreationContext<'_>) -> Option<*mut std::ffi::c_void> {
     None
 }

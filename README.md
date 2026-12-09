@@ -162,6 +162,8 @@ and *Connect a Navidrome server*.
 - **Media keys and Now Playing:** keyboard and headset media keys, plus the system's
   Now Playing controls with cover art (macOS Control Center, Windows media overlay,
   Linux MPRIS)
+- **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail
+  when you hover its taskbar icon
 - **Track notifications** (macOS and Linux, off by default): Settings → General →
   *Notify on track change* shows each new track's title, artist and album while dust is
   in the background
@@ -473,6 +475,7 @@ src/
 │   ├── sources.rs     the logged-in sources: starting stored logins, switching, logging out,
 │                      the account menu's rows (MENU), the server form
 │   ├── now_playing.rs media keys and the OS Now Playing widget
+│   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
 │   ├── plays.rs       the play history (history.jsonl, next to the settings file)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)
