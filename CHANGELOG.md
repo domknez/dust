@@ -2,12 +2,14 @@
 
 ## Unreleased
 
+- Windows: previous, play/pause and next buttons under dust's thumbnail when you
+  hover its taskbar icon, drawn light or dark to match the taskbar
+
 ## 0.43.0 (2026-12-09)
 
 - A full-screen player (the player bar's new button, `⌘⇧F` or `⌘K`): the cover large
   over a background in its colour, with the lyrics beside it, the sung line lit. The
   controls fade while the mouse rests; Esc leaves
-
 - Even out loudness, off unless you turn it on (Settings → *Sound*): quiet and loud
   tracks play at a similar level, by the loudness Deezer gives each song or a music
   server's ReplayGain tags. Your volume stays as you set it

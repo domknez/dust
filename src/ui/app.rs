@@ -14,6 +14,7 @@ use super::sources::{Login, Sources};
 use super::state::{ArtistView, Coll, CollSource, PlayMode, View, playable, playable_from};
 use super::style::{self, Appearance, colors, metrics};
 use super::sync::{Log, SyncDir, SyncState};
+use super::taskbar::Taskbar;
 use super::toasts::Toasts;
 use super::updates::Updates;
 use crate::credentials;
@@ -185,6 +186,7 @@ pub struct App {
     /// The phone remote, while it's on.
     pub(super) remote: Option<super::remote::RemoteState>,
     now_playing: Option<NowPlaying>,
+    taskbar: Option<Taskbar>,
     /// The track last told in a notification.
     track_notices: super::notify::TrackNotices,
     pub(super) updates: Updates,
@@ -219,6 +221,7 @@ impl App {
         app.remote_control = start_remote_control(app.player.clone());
         app.apply_remote(ctx);
         app.now_playing = NowPlaying::start(cc, app.player.clone());
+        app.taskbar = Taskbar::start(cc, app.player.clone());
         super::notify::probe();
         if app.prefs.notify_tracks {
             let ctx = cc.egui_ctx.clone();
@@ -286,6 +289,7 @@ impl App {
             remote_control: None,
             remote: None,
             now_playing: None,
+            taskbar: None,
             track_notices: Default::default(),
             toasts: Toasts::default(),
             queued_flash: None,
@@ -781,6 +785,9 @@ impl App {
         }
         if let Some(np) = &mut self.now_playing {
             np.update(&self.covers, &st);
+        }
+        if let Some(taskbar) = &mut self.taskbar {
+            taskbar.update(&st);
         }
         self.notify_new_track(ctx, &st);
         self.remote_tick(&st);

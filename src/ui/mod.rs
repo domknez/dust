@@ -7,7 +7,8 @@
 //! - [`widgets`]: reusable painted components
 //! - [`style`]: colours, type scale, metrics, icons
 //! - [`now_playing`]: media keys and the OS "Now Playing" widget; [`notify`]: a
-//!   notification for each new track while dust is in the background
+//!   notification for each new track while dust is in the background; [`taskbar`]:
+//!   previous, play/pause and next under the window's taskbar thumbnail (Windows)
 //! - [`updates`]: background update checks and installs
 //! - [`sources`]: the logged-in music sources: connecting, switching, the account menu's rows
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
@@ -53,6 +54,9 @@ mod state;
 mod style;
 pub(crate) mod switches;
 mod sync;
+// The glyphs and button states are only drawn on Windows; tested everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod taskbar;
 mod titlebar;
 mod toasts;
 mod updates;
