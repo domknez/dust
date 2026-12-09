@@ -29,15 +29,28 @@ const VOLUME_WIDTH: f32 = 140.0;
 const LYRICS: LyricStyle =
     LyricStyle { synced: ty::STAGE_LYRIC, plain: ty::STAGE_LYRIC_PLAIN, max_width: 760.0, gap: 20.0, scroll_bar: false };
 
+/// The longest wait for the window to be out of full screen.
+const EXIT_WAIT: Duration = Duration::from_secs(3);
+
 /// The full-screen player, while it shows.
 pub struct Stage {
     /// The window was full screen already, so it stays so on the way out.
     was_fullscreen: bool,
+    /// The window's size before, which it's back to once out of full screen.
+    window_size: Option<Vec2>,
     /// When the mouse last moved, and where it was.
     moved_at: Instant,
     pointer: Option<egui::Pos2>,
     /// The background's colour so far, kept while the next cover loads.
     tint: Option<Color32>,
+}
+
+/// Leaving full screen for the mini player: macOS animates it, and the window
+/// can't be made borderless and small until it's done.
+pub struct Waiting {
+    /// The size the window comes back to; None: as soon as it says it's out.
+    size: Option<Vec2>,
+    since: Instant,
 }
 
 impl App {
@@ -56,8 +69,9 @@ impl App {
                 if self.mini_player.is_some() {
                     self.toggle_mini_player(ctx);
                 }
-                let was_fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                self.stage = Some(Stage { was_fullscreen, moved_at: Instant::now(), pointer: None, tint: None });
+                let (was_fullscreen, window_size) =
+                    ctx.input(|i| (i.viewport().fullscreen.unwrap_or(false), i.viewport().inner_rect.map(|r| r.size())));
+                self.stage = Some(Stage { was_fullscreen, window_size, moved_at: Instant::now(), pointer: None, tint: None });
                 if !was_fullscreen {
                     ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
                 }
@@ -68,17 +82,25 @@ impl App {
     /// Leave the full-screen player for the mini player: once out of full screen,
     /// so the mini player keeps the window's own size to go back to.
     pub(in crate::ui) fn stage_to_mini_player(&mut self, ctx: &egui::Context) {
+        let size = self.stage.as_ref().filter(|s| !s.was_fullscreen).and_then(|s| s.window_size);
         self.toggle_stage(ctx);
-        self.mini_player_after_stage = true;
+        self.mini_player_after_stage = Some(Waiting { size, since: Instant::now() });
     }
 
     /// ⌘⇧F / Ctrl+Shift+F comes and goes; Esc leaves. Also the mini player asked for
     /// on the stage, once the window is out of full screen.
     pub(in crate::ui) fn stage_shortcut(&mut self, ctx: &egui::Context, acts: &mut Actions) {
-        if self.mini_player_after_stage && ctx.input(|i| i.viewport().fullscreen != Some(true)) {
-            self.mini_player_after_stage = false;
-            if self.stage.is_none() && self.mini_player.is_none() {
-                self.toggle_mini_player(ctx);
+        if let Some(waiting) = &self.mini_player_after_stage {
+            // Out when it says so and (winit says so early) back at its size.
+            let (fullscreen, size) = ctx.input(|i| (i.viewport().fullscreen == Some(true), i.viewport().inner_rect.map(|r| r.size())));
+            let back = waiting.size.is_none_or(|want| size.is_some_and(|now| (now - want).length() < 2.0));
+            if (!fullscreen && back) || waiting.since.elapsed() > EXIT_WAIT {
+                self.mini_player_after_stage = None;
+                if self.stage.is_none() && self.mini_player.is_none() {
+                    self.toggle_mini_player(ctx);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
         let toggle = ctx.input_mut(|i| i.consume_shortcut(&shortcuts::STAGE));

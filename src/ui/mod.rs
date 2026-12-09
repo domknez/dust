@@ -53,6 +53,7 @@ mod state;
 mod style;
 pub(crate) mod switches;
 mod sync;
+mod titlebar;
 mod toasts;
 mod updates;
 mod views;

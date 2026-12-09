@@ -166,8 +166,9 @@ pub struct App {
     pub(super) mini_player: Option<egui::Vec2>,
     /// The full-screen player, while it shows.
     pub(super) stage: Option<super::views::Stage>,
-    /// The mini player was asked for on the stage: it comes once out of full screen.
-    pub(super) mini_player_after_stage: bool,
+    /// The mini player was asked for on the stage: it comes once the window is out
+    /// of full screen (see [`App::stage_shortcut`]).
+    pub(super) mini_player_after_stage: Option<super::views::Waiting>,
 
     // Settings
     /// Saved preferences (quality, theme, the sidebar's playlist list, the last
@@ -275,7 +276,7 @@ impl App {
             unmuted_volume: prefs.volume,
             mini_player: None,
             stage: None,
-            mini_player_after_stage: false,
+            mini_player_after_stage: None,
             restore_output: prefs.output.clone(),
             updates: Updates::new(prefs.auto_update),
             prefs,
@@ -839,6 +840,9 @@ impl eframe::App for App {
             egui::CentralPanel::default().frame(panel_frame(p.bar, Margin::ZERO)).show(ui, |ui| self.mini_player(ui, &st, &mut acts));
             self.apply(&ctx, acts);
             return;
+        }
+        if self.stage.is_none() && self.mini_player_after_stage.is_none() && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
+            super::titlebar::keep_under_content();
         }
         if self.stage.is_some() {
             egui::CentralPanel::default().frame(panel_frame(p.bg, Margin::ZERO)).show(ui, |ui| self.stage(ui, &st, &mut acts));
