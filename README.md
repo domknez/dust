@@ -416,7 +416,8 @@ Choices are saved in `settings.conf` in your config directory
 Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidrome.json`
 for the server) and comes back paused when dust starts. The play history, the local
 files' library and their likes are kept in `dust.db` (SQLite) in the same folder; the
-history there has every play. A sync folder never holds the database: computers share
+history there has every play. It's copied once a day to `backups/dust.db`, and a
+damaged database is replaced with that copy. A sync folder never holds the database: computers share
 the history through one small file each in it, which dust adds to its database.
 
 dust keeps a log of playback and AirPlay events (tracks opened and how long that took,

@@ -134,7 +134,8 @@ impl Local {
                 }
             }
             let ended = Ended(&me.0.scanning);
-            if !me.0.cache_read.swap(true, Ordering::AcqRel) {
+            let first = !me.0.cache_read.swap(true, Ordering::AcqRel);
+            if first {
                 me.read_cache();
             }
             let started = std::time::Instant::now();
@@ -152,9 +153,11 @@ impl Local {
                 started.elapsed().as_secs_f64()
             );
             let songs_changed = library.songs != known.songs;
-            if songs_changed
+            // Against what the database has (not what was shown): songs of
+            // folders no longer used go, and a save that failed before is made good.
+            if (songs_changed || first)
                 && let Some(db) = &me.0.db
-                && let Err(e) = library::save_songs(db, &known.songs, &library.songs)
+                && let Err(e) = library::save_songs(db, &library::load_songs(db), &library.songs)
             {
                 log_warn!("local files: could not keep the library: {e}");
             }
@@ -358,6 +361,9 @@ fn load_likes(db: &Db) -> Likes {
 /// The library cache and likes kept in files before the database: moved into
 /// it. The likes' file is put aside; the cache, which a scan makes again, deleted.
 pub fn import_old(db: &Db, dir: &Path) {
+    if !db.kept() {
+        return;
+    }
     let cache = dir.join(library::OLD_CACHE_FILE);
     if cache.is_file() {
         let songs = library::load_old_cache(&cache);
@@ -373,7 +379,17 @@ pub fn import_old(db: &Db, dir: &Path) {
     }
     let likes = dir.join(OLD_LIKES_FILE);
     if likes.is_file() {
-        let old = std::fs::read_to_string(&likes).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+        let old = match std::fs::read_to_string(&likes).map(|t| serde_json::from_str::<Value>(&t)) {
+            Ok(Ok(old)) => old,
+            Ok(Err(e)) => {
+                log_warn!("{} isn't readable ({e}); left as it is", likes.display());
+                return;
+            }
+            Err(e) => {
+                log_warn!("could not read {}: {e}", likes.display());
+                return;
+            }
+        };
         let ids = |k: &str| -> Vec<String> {
             old[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
         };
@@ -458,9 +474,20 @@ mod tests {
         let status = local.scan_status();
         assert_eq!((status.scanning, status.songs, status.found, status.done), (false, 1, 1, 1));
         // The next start has it from the cache before its scan.
-        let next = Local::with_db(vec![music], Some(db));
+        let next = Local::with_db(vec![music.clone()], Some(db.clone()));
         next.read_cache();
         assert_eq!((next.library().songs.len(), next.scan_status().generation), (1, 1));
+        // Another folder in its place: the first scan drops the old folder's songs.
+        let other = dir.join("other");
+        library::testing::wav(&other.join("b.wav"), &[]);
+        let moved = Local::with_db(vec![other], Some(db.clone()));
+        moved.rescan();
+        while moved.scan_status().generation == 0 || moved.scan_status().scanning {
+            assert!(std::time::Instant::now() < deadline, "scan finishes");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let kept: Vec<PathBuf> = library::load_songs(&db).into_iter().map(|s| s.path).collect();
+        assert_eq!(kept, vec![dir.join("other").join("b.wav")]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -476,7 +503,9 @@ mod tests {
             "year": 2000, "genre": "Rock", "duration": 200, "gain": null, "compilation": false, "cover": null }] });
         std::fs::write(dir.join(library::OLD_CACHE_FILE), cache.to_string()).unwrap();
         std::fs::write(dir.join(OLD_LIKES_FILE), r#"{"tracks":["/Music/a.flac"],"albums":["x"],"artists":[]}"#).unwrap();
-        let db = Db::memory();
+        import_old(&Db::memory(), &dir);
+        assert!(dir.join(OLD_LIKES_FILE).exists(), "nothing moved into a database that won't be kept");
+        let db = Db::open(&dir);
         import_old(&db, &dir);
         assert_eq!(library::load_songs(&db), vec![song]);
         let likes = load_likes(&db);

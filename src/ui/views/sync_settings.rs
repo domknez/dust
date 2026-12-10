@@ -69,6 +69,11 @@ impl App {
             return;
         }
         sync::prune_backups(&root);
+        // The database (the whole history, the local library) once a day too: one
+        // copy, which a broken database is replaced with.
+        if let Some(settings) = root.parent() {
+            self.db.back_up(&settings.join(crate::db::BACKUP));
+        }
         self.sync.backed_up = Some(today);
     }
 

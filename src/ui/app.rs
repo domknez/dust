@@ -226,6 +226,9 @@ impl App {
 
         let player = PlayerHandle::spawn(ctx.clone(), prefs.volume);
         let mut app = Self::with(ctx, prefs, player, Jobs::threads(ctx), QueueFiles::in_settings_dir());
+        if app.queues.dir().is_some() && !app.db.kept() {
+            app.toasts.error(ctx, "dust can't use its database (see the log): history and likes are kept only until it quits");
+        }
         if app.prefs.airplay {
             app.start_discovery(ctx);
         }

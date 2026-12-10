@@ -15,8 +15,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub const FILE: &str = "dust.db";
-/// Where the files the database replaced are put aside, in the settings folder.
-pub const BEFORE_DIR: &str = "backups/before-database";
+/// Where the files the database replaced are put aside, in the settings folder
+/// (not among the daily backups, which are each a whole day's to restore).
+pub const BEFORE_DIR: &str = "before-database";
+/// The database's daily copy, in the settings folder; a broken database is
+/// replaced with it.
+pub const BACKUP: &str = "backups/dust.db";
 
 /// The schema, one step per version: `PRAGMA user_version` says how many ran.
 const MIGRATIONS: &[&str] = &[
@@ -63,12 +67,17 @@ const MIGRATIONS: &[&str] = &[
 /// The database. Cheap to clone and share between threads; one statement or
 /// transaction at a time.
 #[derive(Clone)]
-pub struct Db(Arc<Mutex<Connection>>);
+pub struct Db {
+    conn: Arc<Mutex<Connection>>,
+    /// Kept in a file (not in memory, for this run only).
+    kept: bool,
+}
 
 impl Db {
     /// `dust.db` in `dir`, made or brought up to date. A file that isn't a
-    /// database is put aside and a new one made; if there's still none to use (a
-    /// newer dust's, the folder read-only), dust runs on one in memory.
+    /// database is put aside and the daily copy (or a new one) used; if there's
+    /// still none to use (a newer dust's, the folder read-only), dust runs on one
+    /// in memory.
     pub fn open(dir: &Path) -> Db {
         let path = dir.join(FILE);
         let _ = std::fs::create_dir_all(dir);
@@ -80,25 +89,73 @@ impl Db {
             }
             Err(Failed::Sqlite(e)) if broken(&e) => {
                 let aside = put_aside(&path);
-                log_warn!("{} could not be read ({e}); put aside as {}, starting a new one", path.display(), aside.display());
-                connect(&path).map_err(|e| log_warn!("could not start {}: {e}", path.display())).ok()
+                log_warn!("{} could not be read ({e}); put aside as {}", path.display(), aside.display());
+                let copy = dir.join(BACKUP);
+                if copy.is_file() {
+                    match std::fs::copy(&copy, &path) {
+                        Ok(_) => log_info!("starting from the daily copy"),
+                        Err(e) => log_warn!("could not use the daily copy: {e}"),
+                    }
+                }
+                match connect(&path) {
+                    Ok(conn) => Some(conn),
+                    // The copy no better: a new one.
+                    Err(Failed::Sqlite(e)) if broken(&e) => {
+                        put_aside(&path);
+                        connect(&path).map_err(|e| log_warn!("could not start {}: {e}", path.display())).ok()
+                    }
+                    Err(e) => {
+                        log_warn!("could not start {}: {e}", path.display());
+                        None
+                    }
+                }
             }
             Err(e) => {
                 log_warn!("could not open {}: {e}", path.display());
                 None
             }
         };
-        Db(Arc::new(Mutex::new(conn.unwrap_or_else(in_memory))))
+        let kept = conn.is_some();
+        Db { conn: Arc::new(Mutex::new(conn.unwrap_or_else(in_memory))), kept }
     }
 
     /// A database kept in memory only.
     pub fn memory() -> Db {
-        Db(Arc::new(Mutex::new(in_memory())))
+        Db { conn: Arc::new(Mutex::new(in_memory())), kept: false }
+    }
+
+    /// Whether it's kept in a file; when not, nothing written survives this run.
+    pub fn kept(&self) -> bool {
+        self.kept
     }
 
     /// Work with the connection, alone.
     pub fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
-        f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        f(&mut self.conn.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Copy the database to `to` (written whole first, then put in place).
+    pub fn back_up(&self, to: &Path) -> bool {
+        if !self.kept {
+            return false;
+        }
+        let mut part = to.as_os_str().to_owned();
+        part.push(".part");
+        let part = PathBuf::from(part);
+        let _ = std::fs::remove_file(&part);
+        let copied = to
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_err(|e| e.to_string())
+            .and_then(|()| self.with(|c| c.execute("VACUUM INTO ?1", [part.to_string_lossy()])).map_err(|e| e.to_string()));
+        match copied.and_then(|_| std::fs::rename(&part, to).map_err(|e| e.to_string())) {
+            Ok(()) => true,
+            Err(e) => {
+                log_warn!("could not copy the database to {}: {e}", to.display());
+                let _ = std::fs::remove_file(&part);
+                false
+            }
+        }
     }
 }
 
@@ -163,14 +220,24 @@ fn put_aside(path: &Path) -> PathBuf {
 }
 
 /// Move `file` in the settings folder `dir` to [`BEFORE_DIR`], once what it held
-/// is in the database. False if it couldn't be.
+/// is in the database (next to any copy put there before). If it can't be
+/// moved it's removed, so it isn't read in again (and likes removed since come
+/// back). False if it's still there.
 pub fn move_aside(dir: &Path, file: &str) -> bool {
+    let from = dir.join(file);
     let to = dir.join(BEFORE_DIR);
-    let moved = std::fs::create_dir_all(&to).and_then(|()| std::fs::rename(dir.join(file), to.join(file)));
-    if let Err(e) = &moved {
-        log_warn!("could not move {file} aside: {e}");
+    let free = (0..100).map(|n| if n == 0 { to.join(file) } else { to.join(format!("{file}.{n}")) }).find(|p| !p.exists());
+    let moved = std::fs::create_dir_all(&to)
+        .and_then(|()| free.ok_or_else(|| std::io::Error::other("no free name")))
+        .and_then(|free| std::fs::rename(&from, free));
+    if let Err(e) = moved {
+        log_warn!("could not move {file} aside ({e}); removing it, as what it held is in the database");
+        if let Err(e) = std::fs::remove_file(&from) {
+            log_warn!("could not remove {file} either: {e}");
+            return false;
+        }
     }
-    moved.is_ok()
+    true
 }
 
 #[cfg(test)]
@@ -216,11 +283,29 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_database_is_replaced_with_the_daily_copy() {
+        let dir = dir("copy");
+        let db = Db::open(&dir);
+        assert!(db.kept());
+        db.with(|c| c.execute("INSERT INTO local_likes VALUES ('track', '/a.flac')", [])).unwrap();
+        assert!(db.back_up(&dir.join(BACKUP)));
+        assert!(db.back_up(&dir.join(BACKUP)), "and again over yesterday's");
+        drop(db);
+        std::fs::write(dir.join(FILE), "not a database, but long enough to have a header of sorts in it").unwrap();
+        let db = Db::open(&dir);
+        let likes: i64 = db.with(|c| c.query_row("SELECT count(*) FROM local_likes", [], |r| r.get(0))).unwrap();
+        assert_eq!((db.kept(), likes), (true, 1), "the copy's likes");
+        assert!(!Db::memory().kept() && !Db::memory().back_up(&dir.join("x.db")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_newer_dusts_database_is_left_alone() {
         let dir = dir("newer");
         Db::open(&dir).with(|c| c.pragma_update(None, "user_version", 99)).unwrap();
         let db = Db::open(&dir);
         assert_eq!(version(&db), MIGRATIONS.len() as i64, "this run's is in memory");
+        assert!(!db.kept());
         db.with(|c| c.execute("INSERT INTO local_likes VALUES ('track', '/a.flac')", [])).unwrap();
         let file = Connection::open(dir.join(FILE)).unwrap();
         assert_eq!(file.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 99, "the file untouched");
@@ -234,6 +319,9 @@ mod tests {
         std::fs::write(dir.join("history.jsonl"), "x").unwrap();
         assert!(move_aside(&dir, "history.jsonl"));
         assert!(!dir.join("history.jsonl").exists() && dir.join(BEFORE_DIR).join("history.jsonl").exists());
+        std::fs::write(dir.join("history.jsonl"), "y").unwrap();
+        assert!(move_aside(&dir, "history.jsonl"), "again, after a downgrade and upgrade");
+        assert_eq!(std::fs::read_to_string(dir.join(BEFORE_DIR).join("history.jsonl.1")).unwrap(), "y", "the first copy kept");
         assert!(!move_aside(&dir, "gone.json"));
         let _ = std::fs::remove_dir_all(&dir);
     }

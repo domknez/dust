@@ -12,7 +12,8 @@ use crate::ui::sync::Log;
 use rusqlite::{Connection, Row, params};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// Plays kept in memory and in this computer's sync file: about a year of
 /// listening, for shuffle, the new-to-you marks and release alerts. The database
@@ -145,19 +146,39 @@ fn insert_all<'a>(db: &Db, plays: impl IntoIterator<Item = &'a Play>) -> rusqlit
 }
 
 /// The last [`KEEP`] plays, oldest first.
-fn latest(db: &Db) -> Vec<Play> {
-    let read = db.with(|conn| -> rusqlite::Result<Vec<Play>> {
+fn latest(db: &Db) -> rusqlite::Result<Vec<Play>> {
+    db.with(|conn| {
         let mut statement =
             conn.prepare_cached("SELECT source, at, heard, skipped, flow, track FROM plays ORDER BY at DESC, id DESC LIMIT ?1")?;
         let rows = statement.query_map([KEEP as i64], Play::from_row)?;
         let mut plays: Vec<Play> = rows.filter_map(|r| r.transpose()).collect::<rusqlite::Result<_>>()?;
         plays.reverse();
         Ok(plays)
-    });
-    read.unwrap_or_else(|e| {
-        log_warn!("could not read the play history: {e}");
-        Vec::new()
     })
+}
+
+/// A sync file as last added to the database: its size and when it changed.
+type Stamp = (u64, Option<SystemTime>);
+
+/// Add to the database the sync files changed since they were last added
+/// (`seen`). This computer's own is read once: what it gets later is already in
+/// the database.
+fn add_synced(db: &Db, log: &Log, seen: &mut HashMap<PathBuf, Stamp>) {
+    let own = log.own();
+    for (file, len, modified) in log.stamp() {
+        let stamp = (len, modified);
+        let wanted = if own.as_ref() == Some(&file) { !seen.contains_key(&file) } else { seen.get(&file) != Some(&stamp) };
+        if !wanted {
+            continue;
+        }
+        let Some(lines) = crate::ui::sync::read_file(&file) else { continue };
+        match insert_all(db, &decode_lines(&lines)) {
+            Ok(_) => {
+                seen.insert(file, stamp);
+            }
+            Err(e) => log_warn!("could not add the plays of {}: {e}", file.display()),
+        }
+    }
 }
 
 /// The plays in a backup's `history.jsonl` in `dir`.
@@ -166,12 +187,21 @@ pub fn read_backup(dir: &Path) -> Vec<Play> {
 }
 
 /// The history kept in `history.jsonl` before the database: added to it, and the
-/// file put aside.
+/// file put aside. Left as it is if it can't be read, or the database is only in
+/// memory.
 pub fn import_old(db: &Db, dir: &Path) {
-    if !dir.join(OLD_FILE).is_file() {
+    let file = dir.join(OLD_FILE);
+    if !db.kept() || !file.is_file() {
         return;
     }
-    let plays = read_backup(dir);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) => {
+            log_warn!("could not read {} to move it into the database: {e}", file.display());
+            return;
+        }
+    };
+    let plays = decode_lines(&text.lines().map(str::to_string).collect::<Vec<_>>());
     match insert_all(db, &plays) {
         Ok(added) => {
             log_info!("history: {added} plays moved into the database");
@@ -188,6 +218,11 @@ pub struct Plays {
     heard: HashMap<String, Heard>,
     db: Db,
     log: Log,
+    /// The sync files as last added to the database.
+    seen: HashMap<PathBuf, Stamp>,
+    /// The plays here are the database's: until they are (it couldn't be read),
+    /// this computer's sync file isn't written afresh from them.
+    read: bool,
     /// Lines in this computer's sync file, to know when to compact it.
     lines: usize,
     /// A play that couldn't be written to the sync file (the folder unreachable):
@@ -201,23 +236,27 @@ pub struct Plays {
 impl Plays {
     /// The history in `db`, with what the other computers' sync files add.
     pub fn load(db: Db, log: Log) -> Self {
-        if log.syncing()
-            && let Err(e) = insert_all(&db, &decode_lines(&log.read()))
-        {
-            log_warn!("could not add the synced plays: {e}");
-        }
-        let plays = latest(&db);
-        let lines = if log.syncing() { log.own_lines() } else { 0 };
-        let mut heard = HashMap::<String, Heard>::new();
-        plays.iter().for_each(|p| heard.entry(p.source.clone()).or_default().add(p));
-        Plays { plays, heard, db, log, lines, unsaved: false, revision: 0 }
+        let mut plays = Plays {
+            plays: Vec::new(),
+            heard: HashMap::new(),
+            db,
+            log,
+            seen: HashMap::new(),
+            read: false,
+            lines: 0,
+            unsaved: false,
+            revision: 0,
+        };
+        plays.reread();
+        plays.revision = 0;
+        plays
     }
 
     /// Read the history again (another computer added to it). Plays not yet
     /// written to the sync file are written first; while they can't be, what's
     /// here is kept as it is.
     pub fn reload(&mut self) {
-        if self.unsaved {
+        if self.unsaved && self.read {
             self.rewrite();
             if self.unsaved {
                 return;
@@ -226,10 +265,26 @@ impl Plays {
         self.reread();
     }
 
+    /// Add what the sync files bring, and take the latest plays from the
+    /// database; if it can't be read, what's here stays.
     fn reread(&mut self) {
-        let revision = self.revision + 1;
-        *self = Plays::load(self.db.clone(), std::mem::take(&mut self.log));
-        self.revision = revision;
+        if self.log.syncing() {
+            add_synced(&self.db, &self.log, &mut self.seen);
+        }
+        let plays = match latest(&self.db) {
+            Ok(plays) => plays,
+            Err(e) => {
+                log_warn!("could not read the play history: {e}");
+                return;
+            }
+        };
+        let mut heard = HashMap::<String, Heard>::new();
+        plays.iter().for_each(|p| heard.entry(p.source.clone()).or_default().add(p));
+        self.plays = plays;
+        self.heard = heard;
+        self.read = true;
+        self.lines = if self.log.syncing() { self.log.own_lines() } else { 0 };
+        self.revision += 1;
     }
 
     /// Sync the history through `log` from now on (or stop syncing it), starting
@@ -254,7 +309,7 @@ impl Plays {
         if !self.log.syncing() {
             return;
         }
-        if self.unsaved || self.lines + 1 >= COMPACT_AT {
+        if self.read && (self.unsaved || self.lines + 1 >= COMPACT_AT) {
             self.rewrite();
         } else if self.log.append(&line) {
             self.lines += 1;
@@ -283,6 +338,9 @@ impl Plays {
     fn rewrite(&mut self) {
         if !self.log.syncing() {
             self.unsaved = false;
+            return;
+        }
+        if !self.read {
             return;
         }
         self.unsaved = !self.log.rewrite(&self.lines());
@@ -547,6 +605,25 @@ mod tests {
     }
 
     #[test]
+    fn only_sync_files_that_changed_are_read_again() {
+        let root = dir("seen");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut air = computer(&root, "Air-0001");
+        let mut imac = computer(&root, "iMac-0002");
+        imac.record(play("deezer", 1));
+        air.reload();
+        assert_eq!(air.len(), 1);
+        // A play only in the database's eyes gone: unchanged files aren't read again.
+        air.db.with(|c| c.execute("DELETE FROM plays", [])).unwrap();
+        air.reload();
+        assert_eq!(air.len(), 0, "nothing read again");
+        imac.record(play("deezer", 2));
+        air.reload();
+        assert_eq!(air.len(), 2, "the changed file read whole");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn plays_made_while_the_sync_folder_is_away_are_kept() {
         use crate::ui::sync::SyncDir;
         let root = dir("away");
@@ -588,7 +665,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let good = play("deezer", 1).encode().to_string();
         std::fs::write(dir.join(OLD_FILE), format!("not json\n{good}\n{{\"source\":\"deezer\"}}\n")).unwrap();
-        let db = Db::memory();
+        import_old(&Db::memory(), &dir);
+        assert!(dir.join(OLD_FILE).exists(), "left for a database that will be kept");
+        let db = Db::open(&dir);
         import_old(&db, &dir);
         assert_eq!(rows(&db), 1, "unreadable lines skipped");
         assert!(!dir.join(OLD_FILE).exists() && dir.join(crate::db::BEFORE_DIR).join(OLD_FILE).exists(), "the file put aside");
