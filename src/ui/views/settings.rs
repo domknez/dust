@@ -111,7 +111,12 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
     (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
     (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
-    (Section::General, "Icon in the menu bar", "tray system tray status icon menu bar mini controls", Needs::Nothing),
+    (
+        Section::General,
+        if cfg!(target_os = "macos") { "Icon in the menu bar" } else { "Icon in the system tray" },
+        "tray system tray status icon menu bar mini controls",
+        Needs::Nothing,
+    ),
     (Section::General, "Global shortcuts", "hotkeys keyboard background media keys system wide", Needs::Nothing),
     (Section::Devices, "Party mode", "guests party queue add songs friends", Needs::Nothing),
     (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
@@ -308,7 +313,11 @@ impl App {
             if cfg!(target_os = "macos") { ("MENU BAR", "Icon in the menu bar") } else { ("SYSTEM TRAY", "Icon in the system tray") };
         widgets::caption(ui, caption);
         let on = self.prefs.tray;
-        let sub = Some("What's playing, play, skip and love from its menu, and dust a click away");
+        let sub = Some(if cfg!(target_os = "linux") {
+            "What's playing, play, skip and love from its menu; on GNOME it needs the AppIndicator extension"
+        } else {
+            "What's playing, play, skip and love from its menu, and dust a click away"
+        });
         if widgets::switch_row(ui, title, sub, on, true).clicked() {
             acts.push(Action::Tray(!on));
         }

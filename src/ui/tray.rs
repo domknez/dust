@@ -7,9 +7,22 @@ use super::global_keys::GlobalKey;
 use crate::model::Likeable;
 use crate::player::{State, Status};
 use eframe::egui;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+/// Where the menu's (and the icon's) clicks go while the icon is up: the app's
+/// channel, and its context to wake it. The icon's handler can be set only once
+/// a process, so both handlers read this.
+static SINK: Mutex<Option<(Sender<Row>, egui::Context)>> = Mutex::new(None);
+
+fn send(row: Row) {
+    if let Some((tx, ctx)) = SINK.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        let _ = tx.send(row);
+        ctx.request_repaint();
+    }
+}
 
 /// What a menu row does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,7 +73,13 @@ impl Shown {
         let track = st.track.as_ref();
         let playing = track.map(|t| {
             let line = if t.artist.is_empty() { t.title.clone() } else { format!("{} — {}", t.title, t.artist) };
-            if line.chars().count() > NOW_PLAYING { format!("{}…", line.chars().take(NOW_PLAYING - 1).collect::<String>()) } else { line }
+            let line = if line.chars().count() > NOW_PLAYING {
+                format!("{}…", line.chars().take(NOW_PLAYING - 1).collect::<String>())
+            } else {
+                line
+            };
+            // Menus take "&" for a mnemonic; "&&" shows one.
+            line.replace('&', "&&")
         });
         let can_love = track.is_some_and(|t| !t.is_episode());
         Shown { playing, paused: !matches!(st.state, State::Playing | State::Loading), can_love, loved: can_love && loved }
@@ -104,17 +123,24 @@ impl Tray {
             menu.append(entry).map_err(|e| e.to_string())?;
         }
         let (tx, clicked) = channel();
-        let wake = ctx.clone();
-        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
+        *SINK.lock().unwrap_or_else(PoisonError::into_inner) = Some((tx, ctx.clone()));
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(|event: MenuEvent| {
             if let Some(row) = Row::of(&event.id) {
-                let _ = tx.send(row);
-                wake.request_repaint();
+                send(row);
             }
         })));
+        // Handled, so they don't pile up unread. Linux's tray opens the menu on a
+        // right click only: a left click shows dust (elsewhere it opens the menu).
+        TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
+            if cfg!(target_os = "linux")
+                && let TrayIconEvent::Click { button: tray_icon::MouseButton::Left, .. } = event
+            {
+                send(Row::Show);
+            }
+        }));
         let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("dust").with_menu_on_left_click(true);
         // macOS draws a template icon in the menu bar's own colour.
-        let builder =
-            if cfg!(target_os = "macos") { builder.with_icon_templated(icon(32, true)?) } else { builder.with_icon(icon(32, false)?) };
+        let builder = if cfg!(target_os = "macos") { builder.with_icon_templated(icon(true)?) } else { builder.with_icon(icon(false)?) };
         let tray = builder.build().map_err(|e| e.to_string())?;
         Ok(Tray { _icon: tray, now, toggle, next, previous, love, clicked, shown: None })
     }
@@ -139,6 +165,7 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         MenuEvent::set_event_handler(None);
+        *SINK.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
@@ -157,10 +184,26 @@ const PARTICLES: [(usize, usize, usize, bool); 9] = [
 ];
 
 /// The particles as `size` × `size` RGBA (a multiple of 16): black, for a template
-/// macOS tints, or the logo's lime.
+/// macOS tints, or the logo's lime on its dark tile (so it shows on a light taskbar
+/// too).
 fn particles(size: usize, template: bool) -> Vec<u8> {
     let scale = size / 16;
     let mut rgba = vec![0u8; size * size * 4];
+    if !template {
+        // The tile, its corners rounded like the logo's (3 of 16).
+        let radius = 3.0 * scale as f32;
+        let last = (size - 1) as f32;
+        for y in 0..size {
+            for x in 0..size {
+                let (fx, fy) = (x as f32, y as f32);
+                let cx = fx.clamp(radius - 0.5, last - radius + 0.5);
+                let cy = fy.clamp(radius - 0.5, last - radius + 0.5);
+                if (fx - cx).hypot(fy - cy) <= radius {
+                    rgba[(y * size + x) * 4..][..4].copy_from_slice(&[0x16, 0x17, 0x18, 255]);
+                }
+            }
+        }
+    }
     for (left, top, side, faint) in PARTICLES {
         let [r, g, b] = match (template, faint) {
             (true, _) => [0, 0, 0],
@@ -177,8 +220,39 @@ fn particles(size: usize, template: bool) -> Vec<u8> {
     rgba
 }
 
-fn icon(size: u32, template: bool) -> Result<Icon, String> {
-    Icon::from_rgba(particles(size as usize, template), size, size).map_err(|e| e.to_string())
+/// The icon: 32 px, which macOS shows at 16 pt (sharp on Retina), and Windows at
+/// 16 px halving the grid exactly.
+fn icon(template: bool) -> Result<Icon, String> {
+    let scale = if cfg!(target_os = "macos") { 2.0 } else { 1.0 };
+    Icon::from_rgba_with_scale(particles(32, template), 32, 32, scale).map_err(|e| e.to_string())
+}
+
+/// Bring dust forward from wherever it went: hidden (⌘H) or minimised; a status
+/// item's click doesn't make the app active by itself.
+fn show_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    #[cfg(target_os = "macos")]
+    activate_app();
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
+#[cfg(target_os = "macos")]
+fn activate_app() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    let Some(class) = AnyClass::get(c"NSApplication") else { return };
+    // SAFETY: plain AppKit messages to the shared application, on the main thread
+    // (the UI's), with the types AppKit declares.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let _: () = msg_send![app, unhide: nil];
+        let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
+    }
 }
 
 impl App {
@@ -215,11 +289,7 @@ impl App {
         let clicked: Vec<Row> = tray.clicked.try_iter().collect();
         for row in clicked {
             match (row, st) {
-                (Row::Show, _) => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                (Row::Show, _) => show_window(ctx),
                 (Row::Quit, _) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 (_, None) => {}
                 (Row::Toggle, Some(st)) => self.global_key(ctx, GlobalKey::Toggle, st),
@@ -253,6 +323,9 @@ mod tests {
         let st = Status { state: State::Paused, track: Some(long), queue: Arc::new(Vec::new()), ..Default::default() };
         let shown = Shown::of(&st, true);
         assert_eq!(shown.playing.as_ref().map(|p| p.chars().count()), Some(NOW_PLAYING));
+        let both = Track { artist: "Simon & Garfunkel".into(), ..Track::test(3) };
+        let st_both = Status { track: Some(both), ..Default::default() };
+        assert_eq!(Shown::of(&st_both, false).playing.as_deref(), Some("Song 3 — Simon && Garfunkel"), "a mnemonic otherwise");
         assert!(shown.paused && shown.can_love && shown.loved);
         let st = Status { state: State::Playing, track: Some(Track::test(2)), ..Default::default() };
         assert_eq!(Shown::of(&st, false), Shown { playing: Some("Song 2 — A".into()), paused: false, can_love: true, loved: false });
@@ -266,6 +339,9 @@ mod tests {
         assert_eq!(alpha(7, 17), 255, "the big particle");
         assert_eq!(alpha(20, 20), 0, "between particles");
         assert_eq!(alpha(16, 6), 140, "a faint one");
+        let tile = particles(32, false);
+        assert_eq!(&tile[..4], &[0, 0, 0, 0], "a rounded corner");
+        assert_eq!(&tile[(20 * 32 + 20) * 4..][..4], &[0x16, 0x17, 0x18, 255], "the dark tile between particles");
         assert!(Row::of(&MenuId::new(Row::Love.id())) == Some(Row::Love));
     }
 }
