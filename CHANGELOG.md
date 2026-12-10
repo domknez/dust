@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.49.0 (2026-12-10)
+
 - Local files: play the music folders on your computer, without an account or a
   server (account card → *Music from* → *Local files*, or the login screen). Albums and
   artists from the files' tags, covers next to the files or inside them, `.m3u`
