@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.45.0 (2026-12-10)
+
 - Install with a package manager: Homebrew (`brew install --cask domknez/tap/dust-player`),
   winget (`winget install domknez.dust`) or the AUR (`dust-player-bin`)
 
