@@ -7,16 +7,17 @@ name: Auto release
 # Labels on the PR: release:patch (0.3.0 -> 0.3.1), release:major (-> 1.0.0),
 # no-release (merge without releasing). Default: minor (-> 0.4.0).
 #
+# It runs on the push the merge makes to main and looks up the pull request that
+# commit came from; pushes without one (a release made by hand, this workflow's
+# own "Release x.y.z" commit) release nothing. (It used pull_request_target, which
+# GitHub has since restricted on public repositories.)
+#
 # Pushes go through the RELEASE_DEPLOY_KEY secret: a deploy key with write access
 # that may bypass the main branch rules. Tags pushed with the workflow's own token
 # would not start the Release workflow.
-#
-# pull_request_target runs this file from main with access to secrets; it never
-# checks out or runs code from the pull request itself.
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
 
 concurrency:
@@ -25,22 +26,51 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   release:
-    if: github.event.pull_request.merged && !contains(github.event.pull_request.labels.*.name, 'no-release')
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release ') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          # The merged pull request whose merge made this commit, if any.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\")][0]")
+          if [ -z "$pr" ] || [ "$pr" = "null" ]; then
+            echo "No merged pull request made $SHA: nothing to release."
+            echo "release=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          labels=$(jq -r '[.labels[].name] | join(",")' <<< "$pr")
+          case ",$labels," in
+            *,no-release,*) release=no ;;
+            *) release=yes ;;
+          esac
+          {
+            echo "release=$release"
+            echo "labels=$labels"
+            echo "number=$(jq -r .number <<< "$pr")"
+            # The title on one line, for the changelog and the commit.
+            echo "title=$(jq -r .title <<< "$pr" | tr '\n' ' ')"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.pr.outputs.release == 'yes'
+        uses: actions/checkout@v7
         with:
           ref: main
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - name: Bump version and changelog
+        if: steps.pr.outputs.release == 'yes'
         id: bump
         env:
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          TITLE: ${{ github.event.pull_request.title }}
-          NUMBER: ${{ github.event.pull_request.number }}
+          LABELS: ${{ steps.pr.outputs.labels }}
+          TITLE: ${{ steps.pr.outputs.title }}
+          NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           case ",$LABELS," in
             *,release:major,*) part="major" ;;
@@ -50,9 +80,10 @@ jobs:
           version=$(python3 scripts/bump-version.py "$part" "$TITLE (#$NUMBER)")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Commit, tag and push
+        if: steps.pr.outputs.release == 'yes'
         env:
           VERSION: ${{ steps.bump.outputs.version }}
-          NUMBER: ${{ github.event.pull_request.number }}
+          NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
