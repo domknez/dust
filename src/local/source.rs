@@ -2,9 +2,10 @@
 //! lyrics (`.lrc` files and lyrics tags) and a Radio of genres; files play as
 //! they are, read straight from the disk.
 
+use super::Local;
 use super::catalog::track;
-use super::library::{self, extension};
-use super::{Local, playlists};
+use super::library::{self, Library, extension};
+use super::playlists::{self, M3u};
 use crate::media::{OpenError, Opened, Opener, Playback, Stream, StreamInfo};
 use crate::model::{
     AlbumInfo, Art, ArtistPage, Error, Format, Item, Likeable, Likes, Listen, Lyrics, Playlist, PlaylistId, Quality, Result, SearchResults,
@@ -51,30 +52,35 @@ impl Opener for FileBytes {
 
 impl Local {
     fn playlist_tracks(&self, path: &Path) -> Result<(String, Vec<Track>)> {
-        let m3u = playlists::read(path).map_err(io)?;
+        let m3u = M3u::read(path).map_err(io)?;
         let lib = self.library();
-        let tracks = m3u.entries.iter().filter_map(|e| lib.song(&e.to_string_lossy())).map(track).collect();
+        let tracks = m3u.entries().filter_map(|e| lib.song(&e.to_string_lossy())).map(|s| track(&lib, s)).collect();
         Ok((m3u.title, tracks))
     }
 
-    /// Write a playlist file with these tracks (those still in the library).
-    fn write_playlist(&self, path: &Path, title: &str, tracks: &[TrackId]) -> Result<()> {
-        let lib = self.library();
-        let entries: Vec<(PathBuf, u32, String)> = tracks
-            .iter()
-            .map(|id| match lib.song(id.as_str()) {
-                Some(s) => (s.path.clone(), s.duration, format!("{} - {}", s.artists.join(", "), s.title)),
-                // Not in the library (any more): kept as it was.
-                None => (PathBuf::from(id.as_str()), 0, String::new()),
-            })
-            .collect();
-        playlists::write(path, title, &entries).map_err(io)
+    /// Change a playlist file: read it, `edit` it (with the library at hand), write it.
+    fn edit_playlist<T>(&self, playlist: &PlaylistId, edit: impl FnOnce(&mut M3u, &Library) -> T) -> Result<T> {
+        let mut m3u = M3u::read(Path::new(playlist.as_str())).map_err(io)?;
+        let done = edit(&mut m3u, &self.library());
+        m3u.save().map_err(io)?;
+        Ok(done)
     }
+}
 
-    /// A playlist's entries as they're written, whether or not they're in the library.
-    fn entries(&self, playlist: &PlaylistId) -> Result<(String, Vec<TrackId>)> {
-        let m3u = playlists::read(Path::new(playlist.as_str())).map_err(io)?;
-        Ok((m3u.title, m3u.entries.iter().map(|e| TrackId::new(e.to_string_lossy())).collect()))
+/// An entry as the library knows it (its id), else as it's written: the same file
+/// is spelled the same way whichever player wrote the playlist.
+fn entry_id(lib: &Library, entry: &Path) -> TrackId {
+    let text = entry.to_string_lossy();
+    lib.song(&text).map_or_else(|| TrackId::new(&text), |s| TrackId::new(s.path.to_string_lossy()))
+}
+
+/// Add these library tracks to `m3u`.
+fn push_tracks(m3u: &mut M3u, lib: &Library, tracks: &[TrackId]) {
+    for id in tracks {
+        match lib.song(id.as_str()) {
+            Some(s) => m3u.push(&s.path, s.duration, &format!("{} - {}", s.artists.join(", "), s.title)),
+            None => m3u.push(Path::new(id.as_str()), 0, ""),
+        }
     }
 }
 
@@ -150,7 +156,7 @@ impl Source for Local {
     fn loved(&self) -> Result<Vec<Track>> {
         let lib = self.library();
         let likes = self.likes();
-        Ok(lib.songs.iter().filter(|s| likes.tracks.contains(&TrackId::new(s.path.to_string_lossy()))).map(track).collect())
+        Ok(lib.songs.iter().filter(|s| likes.tracks.contains(&TrackId::new(s.path.to_string_lossy()))).map(|s| track(&lib, s)).collect())
     }
 
     fn playlists(&self) -> Result<Vec<Playlist>> {
@@ -208,8 +214,8 @@ impl Source for Local {
     fn report_listen(&self, _listen: Listen) {}
 
     /// Pictures are named by where they are; the cover loader reads them there.
-    fn art_url(&self, art: &Art, _size: u32) -> String {
-        art.as_str().to_string()
+    fn art_url(&self, art: &Art, size: u32) -> String {
+        super::art_url(art, size)
     }
 
     /// The `.lrc` file next to the song, else the lyrics in its tags.
@@ -235,34 +241,42 @@ impl Source for Local {
     fn create_playlist(&self, title: &str, _private: bool, tracks: &[TrackId]) -> Result<Option<PlaylistId>> {
         let first = self.folders().first().ok_or_else(|| Error::Other("Add a music folder first".into()))?;
         let path = playlists::new_path(first, title);
-        self.write_playlist(&path, title, tracks)?;
+        let mut m3u = M3u::new(&path, title);
+        push_tracks(&mut m3u, &self.library(), tracks);
+        m3u.save().map_err(io)?;
         self.playlists().push(path.clone());
         Ok(Some(PlaylistId::new(path.to_string_lossy())))
     }
 
     fn add_to_playlist(&self, playlist: &PlaylistId, tracks: &[TrackId]) -> Result<usize> {
-        let (title, mut entries) = self.entries(playlist)?;
-        let new = crate::source::not_yet_on(entries.iter().cloned(), tracks);
-        entries.extend(new.iter().cloned());
-        self.write_playlist(Path::new(playlist.as_str()), &title, &entries)?;
-        Ok(new.len())
+        self.edit_playlist(playlist, |m3u, lib| {
+            let present: Vec<TrackId> = m3u.entries().map(|e| entry_id(lib, e)).collect();
+            let new = crate::source::not_yet_on(present, tracks);
+            push_tracks(m3u, lib, &new);
+            new.len()
+        })
     }
 
     fn remove_from_playlist(&self, playlist: &PlaylistId, tracks: &[TrackId]) -> Result<()> {
-        let (title, mut entries) = self.entries(playlist)?;
-        entries.retain(|e| !tracks.contains(e));
-        self.write_playlist(Path::new(playlist.as_str()), &title, &entries)
+        self.edit_playlist(playlist, |m3u, lib| m3u.retain(|e| !tracks.contains(&entry_id(lib, e))))
     }
 
     /// The title is written in the file; the file keeps its name (and the
     /// playlist its id).
     fn rename_playlist(&self, playlist: &Playlist, title: &str) -> Result<()> {
-        let (_, entries) = self.entries(&playlist.id)?;
-        self.write_playlist(Path::new(playlist.id.as_str()), title, &entries)
+        self.edit_playlist(&playlist.id, |m3u, _| m3u.set_title(title))
     }
 
+    /// Only playlists made in dust: others are the listener's files, kept from
+    /// other players.
     fn delete_playlist(&self, playlist: &PlaylistId) -> Result<()> {
         let path = PathBuf::from(playlist.as_str());
+        if !playlists::made_by_dust(self.folders(), &path) {
+            return Err(Error::Other(format!(
+                "dust only deletes playlists it made; delete {} in your file manager",
+                path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+            )));
+        }
         std::fs::remove_file(&path).map_err(io)?;
         self.playlists().retain(|p| *p != path);
         Ok(())
@@ -284,7 +298,7 @@ mod tests {
         wav(&a, &[(ItemKey::TrackTitle, "Ay")]);
         wav(&b, &[(ItemKey::TrackTitle, "Bee")]);
         std::fs::write(dir.join("A").join("a.lrc"), "[00:01.00]Hello").unwrap();
-        let local = Local::of(scan(std::slice::from_ref(&dir), &[], &Progress::default()), vec![dir.clone()]);
+        let local = Local::of(scan(std::slice::from_ref(&dir), &[], &Progress::default()).unwrap(), vec![dir.clone()]);
         let (ta, tb) = (TrackId::new(a.to_string_lossy()), TrackId::new(b.to_string_lossy()));
 
         let mut playing = Source::open(&local, &local.tracks(std::slice::from_ref(&ta))[0], Quality::Mp3_128, 0.0).expect("plays");
@@ -319,11 +333,11 @@ mod tests {
     fn local_files_live() {
         let dir = PathBuf::from(std::env::var("DUST_LOCAL_DIR").expect("DUST_LOCAL_DIR"));
         let started = std::time::Instant::now();
-        let local = Local::of(scan(std::slice::from_ref(&dir), &[], &Progress::default()), vec![dir.clone()]);
+        let local = Local::of(scan(std::slice::from_ref(&dir), &[], &Progress::default()).unwrap(), vec![dir.clone()]);
         let lib = local.library();
         println!("{} songs, {} albums, {} unplayable, in {:?}", lib.songs.len(), lib.albums.len(), lib.unplayable, started.elapsed());
         for song in lib.songs.iter().take(20) {
-            let t = track(song);
+            let t = track(&lib, song);
             println!("{} | {} | {} | {} s | gain {:?} | art {:?}", t.title, t.artist, t.album, t.duration, t.gain, t.art);
             let mut s = Source::open(&local, &t, Quality::Mp3_128, 0.0).expect("opens");
             let mut out = Vec::new();
@@ -340,7 +354,11 @@ mod tests {
                 println!("  seek {at:.0} s → audio ending {ends:.2} s in {:?}", started.elapsed());
                 assert!(ends > at - 0.1 && ends < at + 1.0);
             }
-            let picture = super::super::embedded_picture(&song.path).map(|p| p.len());
+            let picture = t
+                .art
+                .as_ref()
+                .and_then(|a| super::super::picture(&super::super::art_url(a, 80)))
+                .map(|(_, b)| b.ok().flatten().map(|b| b.len()));
             println!("  embedded picture: {picture:?} bytes; cover file: {:?}", song.cover);
         }
     }

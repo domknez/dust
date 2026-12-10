@@ -15,9 +15,10 @@ use symphonia::core::io::{MediaSource, MediaSourceStream, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
 
-/// A packet starting this close (s) before a seek's target is kept rather than
-/// dropped: less than a frame of audio early beats a gap.
-const SKIP_SLACK: f64 = 0.05;
+/// Packets starting this long (s) before a seek's target are decoded and thrown
+/// away rather than skipped: decoders need what comes just before (MP3's bit
+/// reservoir, AAC's overlap) to get the first kept audio right.
+const PRE_ROLL: f64 = 1.0;
 
 /// A track's bytes, opened at (about) a position.
 pub struct Opened {
@@ -148,6 +149,9 @@ impl Stream {
         match self.reader.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(self.audio_track) }) {
             Ok(_) => {
                 self.decoder.reset();
+                if let Some(r) = self.resampler.as_mut() {
+                    r.reset();
+                }
                 self.eof = false;
                 true
             }
@@ -177,7 +181,7 @@ impl Stream {
             return Decoded::Nothing;
         }
         let start = self.base + self.time_base.calc_time_saturating(packet.pts).as_secs_f64();
-        if start + SKIP_SLACK < self.skip_until {
+        if start + PRE_ROLL < self.skip_until {
             return Decoded::Nothing;
         }
         let decoded = match self.decoder.decode(&packet) {
@@ -201,8 +205,15 @@ impl Stream {
             }
             self.resampler = Some(Resampler::new(rate, RATE));
         }
+        let ends_at = start + frames as f64 / rate as f64;
+        if ends_at <= self.skip_until {
+            // Before the target: it only primed the decoder.
+            return Decoded::Nothing;
+        }
         decoded.copy_to_vec_interleaved(&mut self.samples);
-        let samples = &self.samples[..];
+        // The packet the target falls in starts at the target.
+        let early = if start < self.skip_until { ((self.skip_until - start) * rate as f64).round() as usize } else { 0 };
+        let samples = &self.samples[(early.min(frames - 1) * channels).min(self.samples.len())..];
         let stereo = if self.resampler.is_some() {
             self.stereo.clear();
             &mut self.stereo
@@ -217,7 +228,7 @@ impl Stream {
         if let Some(r) = self.resampler.as_mut() {
             r.process(&self.stereo, out);
         }
-        Decoded::Audio { ends_at: start + frames as f64 / rate as f64 }
+        Decoded::Audio { ends_at }
     }
 }
 

@@ -22,6 +22,8 @@ pub struct LocalFiles {
     pub source: Option<Local>,
     /// The last scan whose results the pages show.
     seen: u64,
+    /// "No music found" was said for these folders.
+    told_empty: bool,
     pub form: Option<FoldersForm>,
 }
 
@@ -65,6 +67,9 @@ impl App {
         if let Err(e) = credentials::save(local::ID, &local::folders_to_json(&folders)) {
             self.toasts.error(ctx, format!("dust can't remember the folders for next time: {e}"));
         }
+        if let Some(old) = &self.sources.local.source {
+            old.stop();
+        }
         let source = Local::open(folders);
         self.sources.local = LocalFiles { source: Some(source.clone()), ..Default::default() };
         let shared: Shared = Arc::new(source);
@@ -85,19 +90,18 @@ impl App {
         if status.scanning {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+        let in_use = self.client.as_ref().is_some_and(|c| c.id() == local::ID);
+        if in_use && !status.scanning && status.songs == 0 && !self.sources.local.told_empty {
+            self.sources.local.told_empty = true;
+            self.toasts.info(ctx, "No music found in these folders");
+        }
         if status.generation == self.sources.local.seen {
             return;
         }
-        let first = self.sources.local.seen == 0;
         self.sources.local.seen = status.generation;
-        let in_use = self.client.as_ref().is_some_and(|c| c.id() == local::ID);
-        if !in_use {
-            return;
+        if in_use {
+            self.reload_library_pages();
         }
-        if first && status.songs == 0 {
-            self.toasts.info(ctx, "No music found in these folders");
-        }
-        self.reload_library_pages();
     }
 
     /// The source's lists and the page in view, loaded again.
@@ -219,15 +223,19 @@ impl App {
                 1 => "1 track".to_string(),
                 n => format!("{n} tracks"),
             };
-            match status.unplayable {
+            let songs = match status.unplayable {
                 0 => songs,
                 1 => format!("{songs} · 1 file dust can't play (Opus, WMA, …)"),
                 n => format!("{songs} · {n} files dust can't play (Opus, WMA, …)"),
+            };
+            match status.unreadable {
+                0 => songs,
+                _ => format!("{songs} · some folders couldn't be read (a drive not plugged in?): their music is kept as it was"),
             }
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(line).font(ty::META.font()).color(p.dim));
+            ui.add(egui::Label::new(RichText::new(line).font(ty::META.font()).color(p.dim)).wrap());
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {

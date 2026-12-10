@@ -259,6 +259,9 @@ impl App {
             self.login = Login::default();
         }
         if id == crate::local::ID {
+            if let Some(local) = &self.sources.local.source {
+                local.stop();
+            }
             self.sources.local = Default::default();
         }
         self.sources.logged_in.remove(&id);

@@ -268,14 +268,17 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   the picture inside the file
 - **Playlists are `.m3u` / `.m3u8` files** in your folders, so other players see the
   same ones. Playlists made in dust are written to `Playlists/` in the first folder;
-  renaming changes the title inside the file
+  renaming changes the title inside the file. Changing another player's playlist keeps
+  what dust doesn't use (web streams, its other lines, its encoding); dust deletes only
+  the playlists it made
 - **Lyrics:** a `.lrc` file named like the song (synced), else the lyrics tag
 - **Likes are kept by dust** (`likes-local.json` next to its settings): your music files
   are never written to
 - **Quick to start, quick to seek:** tags are read once and kept in
   `library-local.json` next to the settings; each start (and *Look for changes* in
-  Settings → *Account*) reads only files added or changed since. Seeking jumps straight
-  to the spot in any format
+  Settings → *Account*) reads only files added or changed since. A folder that can't be
+  read (a drive not plugged in) keeps its music as it was until it's back. Seeking jumps
+  straight to the spot in any format
 - MP3, FLAC, AAC/ALAC (M4A), Ogg Vorbis and WAV play; other files (Opus, WMA, ...) are
   counted in Settings but not played yet
 

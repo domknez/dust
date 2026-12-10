@@ -1,8 +1,8 @@
 //! Browsing the music folders: home shelves, albums, artists, search, radio and
 //! mixes, all from the library in memory.
 
+use super::Local;
 use super::library::{Album, Library, Song, fold};
-use super::{Local, art_of};
 use crate::model::{
     AlbumInfo, ArtistPage, ArtistRef, FileSong, Item, ItemKind, Origin, ReleaseInfo, ReleaseKind, SearchResults, Section, Track, TrackId,
 };
@@ -21,16 +21,16 @@ const RADIO_MIN_SONGS: usize = 10;
 const FOUND_SONGS: usize = 100;
 const FOUND_CARDS: usize = 40;
 
-pub fn track(song: &Song) -> Track {
+pub fn track(lib: &Library, song: &Song) -> Track {
     Track {
         id: TrackId::new(song.path.to_string_lossy()),
         title: song.title.clone(),
         artist: song.artists.join(", "),
         artists: song.artists.iter().map(|name| ArtistRef { id: super::library::artist_id(name), name: name.clone() }).collect(),
         album: song.album.clone(),
-        album_id: super::library::album_id(&song.album_artist, &song.album),
+        album_id: song.album_key(),
         duration: song.duration,
-        art: art_of(song),
+        art: lib.art(song),
         available: true,
         available_from: String::new(),
         gain: song.gain,
@@ -51,7 +51,7 @@ fn album_card(lib: &Library, album: &Album, subtitle: String) -> Item {
         id: album.id.clone(),
         title: album.title.clone(),
         subtitle,
-        picture: album.songs.first().and_then(|&i| art_of(&lib.songs[i])),
+        picture: album.songs.first().and_then(|&i| lib.art(&lib.songs[i])),
         release: None,
     }
 }
@@ -73,7 +73,7 @@ fn artist_card(lib: &Library, artist: &super::library::Artist) -> Item {
             1 => "1 album".into(),
             n => format!("{n} albums"),
         },
-        picture: newest.and_then(|a| a.songs.first()).and_then(|&i| art_of(&lib.songs[i])),
+        picture: newest.and_then(|a| a.songs.first()).and_then(|&i| lib.art(&lib.songs[i])),
         release: None,
     }
 }
@@ -100,7 +100,7 @@ impl Local {
     pub fn album_page(&self, id: &str) -> Option<(Vec<Track>, AlbumInfo)> {
         let lib = self.library();
         let album = lib.album(id)?;
-        let tracks = lib.album_songs(album).map(track).collect();
+        let tracks = lib.album_songs(album).map(|s| track(&lib, s)).collect();
         // The artist's other albums, with just the year under each.
         let more = lib
             .artist(&super::library::artist_id(&album.artist))
@@ -171,7 +171,7 @@ impl Local {
             .iter()
             .filter(|s| matches(&fold(&format!("{} {} {}", s.title, s.artists.join(" "), s.album))))
             .take(FOUND_SONGS)
-            .map(track)
+            .map(|s| track(&lib, s))
             .collect();
         let artists: Vec<Item> = lib.artists.iter().filter(|a| matches(&a.id)).take(FOUND_CARDS).map(|a| artist_card(&lib, a)).collect();
         let albums =
@@ -190,7 +190,7 @@ impl Local {
         let genre = genre.map(fold);
         let mut songs: Vec<&Song> = lib.songs.iter().filter(|s| genre.as_ref().is_none_or(|g| fold(&s.genre) == *g)).collect();
         fastrand::shuffle(&mut songs);
-        songs.into_iter().take(MIX).map(track).collect()
+        songs.into_iter().take(MIX).map(|s| track(&lib, s)).collect()
     }
 
     /// An artist's songs and ones of their genres, shuffled.
@@ -207,13 +207,13 @@ impl Local {
         let half = MIX / 2;
         let mut mix: Vec<&Song> = own.iter().take(half).chain(like.iter().take(MIX - own.len().min(half))).copied().collect();
         fastrand::shuffle(&mut mix);
-        mix.into_iter().map(track).collect()
+        mix.into_iter().map(|s| track(&lib, s)).collect()
     }
 
     /// The tracks of these files that are in the library, in this order.
     pub fn tracks(&self, ids: &[TrackId]) -> Vec<Track> {
         let lib = self.library();
-        ids.iter().filter_map(|id| lib.song(id.as_str())).map(track).collect()
+        ids.iter().filter_map(|id| lib.song(id.as_str())).map(|s| track(&lib, s)).collect()
     }
 }
 
@@ -221,7 +221,7 @@ impl Local {
 fn top_songs(lib: &Library, artist: &super::library::Artist) -> Vec<Track> {
     let mut albums: Vec<&Album> = artist.albums.iter().map(|&a| &lib.albums[a]).collect();
     albums.sort_by_key(|a| std::cmp::Reverse(a.year));
-    albums.into_iter().flat_map(|a| lib.album_songs(a)).take(TOP_SONGS).map(track).collect()
+    albums.into_iter().flat_map(|a| lib.album_songs(a)).take(TOP_SONGS).map(|s| track(lib, s)).collect()
 }
 
 /// The Radio panel: the whole library, then the biggest genres (each card's id is
@@ -277,7 +277,7 @@ mod tests {
             ("Jóga", "Björk", album_id("Björk", "Homogenic").as_str())
         );
         assert_eq!(t[0].origin, Origin::File(FileSong { suffix: "flac".into() }));
-        assert_eq!(t[0].art.as_ref().unwrap().as_str(), "embedded:/m/bjork/homogenic/2.flac");
+        assert_eq!(t[0].art.as_ref().unwrap().as_str(), "embedded:/m/bjork/homogenic/1.flac", "the album's first file has its picture");
     }
 
     #[test]

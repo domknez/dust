@@ -52,9 +52,12 @@ pub struct Song {
     pub title: String,
     /// Each artist on its own (multi-valued tags); never empty.
     pub artists: Vec<String>,
-    /// Who the album is by: its album artist, else the track's first artist.
+    /// The album artist tag; empty when the file has none (the album's songs
+    /// then say who it's by: see [`Library`]).
     pub album_artist: String,
     pub album: String,
+    /// The file has no album tag: its folder's name stands in.
+    pub folder_album: bool,
     pub track: u32,
     pub disc: u32,
     pub year: u32,
@@ -72,6 +75,19 @@ impl Song {
         extension(&self.path)
     }
 
+    /// The album it's on: by album artist and title where it has an album artist
+    /// tag; otherwise songs of one folder with one album title are an album
+    /// (a compilation of many artists, or a folder of untagged files), and
+    /// another folder's are another.
+    pub fn album_key(&self) -> String {
+        if self.album_artist.is_empty() || self.folder_album {
+            let folder = self.path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            format!("{FOLDER_ALBUM}{}\u{1f}{}", fold(&folder), fold(&self.album))
+        } else {
+            album_id(&self.album_artist, &self.album)
+        }
+    }
+
     fn to_json(&self) -> Value {
         json!({
             "path": self.path.to_string_lossy(),
@@ -81,6 +97,7 @@ impl Song {
             "artists": self.artists,
             "album_artist": self.album_artist,
             "album": self.album,
+            "folder_album": self.folder_album,
             "track": self.track,
             "disc": self.disc,
             "year": self.year,
@@ -104,6 +121,7 @@ impl Song {
             artists: if artists.is_empty() { vec![UNKNOWN_ARTIST.into()] } else { artists },
             album_artist: s("album_artist"),
             album: s("album"),
+            folder_album: v["folder_album"].as_bool().unwrap_or(false),
             track: n("track") as u32,
             disc: n("disc") as u32,
             year: n("year") as u32,
@@ -117,6 +135,10 @@ impl Song {
 }
 
 pub const UNKNOWN_ARTIST: &str = "Unknown artist";
+/// Who an album without an album artist tag is by, when its songs are by several.
+pub const VARIOUS_ARTISTS: &str = "Various artists";
+/// Album ids grouped by folder start with this.
+const FOLDER_ALBUM: &str = "dir:";
 
 /// Text as searches and ids compare it: no case, no accents ("Björk" = "bjork").
 pub fn fold(text: &str) -> String {
@@ -160,8 +182,13 @@ pub struct Library {
     pub playlists: Vec<PathBuf>,
     /// Music files dust can't play.
     pub unplayable: usize,
+    /// Folders that couldn't be read in the last scan (a drive not plugged in):
+    /// what was known of them is kept.
+    pub unreadable: Vec<PathBuf>,
     pub albums: Vec<Album>,
     pub artists: Vec<Artist>,
+    /// Each song's album, by index.
+    song_album: Vec<usize>,
     by_path: HashMap<String, usize>,
     /// The same paths folded to NFC: playlist files written elsewhere spell
     /// accented names either way.
@@ -184,12 +211,12 @@ impl Library {
             let path = song.path.to_string_lossy();
             self.by_nfc.insert(path.nfc().collect(), i);
             self.by_path.insert(path.into_owned(), i);
-            let id = album_id(&song.album_artist, &song.album);
+            let id = song.album_key();
             let a = *self.album_ids.entry(id.clone()).or_insert_with(|| {
                 self.albums.push(Album {
                     id,
                     title: song.album.clone(),
-                    artist: song.album_artist.clone(),
+                    artist: String::new(),
                     year: 0,
                     compilation: false,
                     songs: Vec::new(),
@@ -197,6 +224,7 @@ impl Library {
                 });
                 self.albums.len() - 1
             });
+            self.song_album.push(a);
             let album = &mut self.albums[a];
             album.songs.push(i);
             album.year = album.year.max(song.year);
@@ -206,6 +234,16 @@ impl Library {
         let songs = &self.songs;
         for album in &mut self.albums {
             album.songs.sort_by_key(|&i| (songs[i].disc, songs[i].track, songs[i].path.clone()));
+            // Its album artist tag, else the artist all its songs share, else many.
+            let first = &songs[album.songs[0]];
+            album.artist = if !first.album_artist.is_empty() {
+                first.album_artist.clone()
+            } else if album.songs.iter().all(|&i| songs[i].artists[0] == first.artists[0]) {
+                first.artists[0].clone()
+            } else {
+                album.compilation = true;
+                VARIOUS_ARTISTS.into()
+            };
         }
         let artist = |lib_artists: &mut Vec<Artist>, ids: &mut HashMap<String, usize>, name: &str| -> usize {
             *ids.entry(artist_id(name)).or_insert_with(|| {
@@ -245,6 +283,21 @@ impl Library {
     pub fn album_songs<'a>(&'a self, album: &'a Album) -> impl Iterator<Item = &'a Song> + 'a {
         album.songs.iter().map(|&i| &self.songs[i])
     }
+
+    /// The picture of a song: the cover next to it, else the one inside its
+    /// album's first file (one picture per album, read once).
+    pub fn art(&self, song: &Song) -> Option<crate::model::Art> {
+        if let Some(cover) = &song.cover {
+            return crate::model::Art::new(format!("{}{}", super::FILE_ART, cover.to_string_lossy()));
+        }
+        let i = *self.by_path.get(song.path.to_string_lossy().as_ref())?;
+        let album = &self.albums[self.song_album[i]];
+        let first = &self.songs[album.songs[0]];
+        match &first.cover {
+            Some(cover) => crate::model::Art::new(format!("{}{}", super::FILE_ART, cover.to_string_lossy())),
+            None => crate::model::Art::new(format!("{}{}", super::EMBEDDED_ART, first.path.to_string_lossy())),
+        }
+    }
 }
 
 pub fn album_id(artist: &str, album: &str) -> String {
@@ -264,6 +317,14 @@ pub struct Progress {
     pub found: AtomicUsize,
     /// Of those, the ones whose tags were read or reused.
     pub done: AtomicUsize,
+    /// Set to give the scan up (the folders changed, or were removed).
+    pub cancel: std::sync::atomic::AtomicBool,
+}
+
+impl Progress {
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
 }
 
 /// What a walk through the folders finds.
@@ -273,20 +334,26 @@ struct Found {
     music: Vec<(PathBuf, u64, u64, Option<PathBuf>)>,
     playlists: Vec<PathBuf>,
     unplayable: usize,
+    /// Folders that couldn't be read.
+    unreadable: Vec<PathBuf>,
 }
 
 /// Find the music in `folders` and read its tags, reusing what `known` read of
-/// files that haven't changed.
-pub fn scan(folders: &[PathBuf], known: &[Song], progress: &Progress) -> Library {
+/// files that haven't changed. What's known of a folder that can't be read now (a
+/// drive not plugged in) is kept as it was. None when cancelled.
+pub fn scan(folders: &[PathBuf], known: &[Song], progress: &Progress) -> Option<Library> {
     let mut found = Found::default();
     for folder in folders {
         walk(folder, &mut found, progress);
     }
-    let known: HashMap<&Path, &Song> = known.iter().map(|s| (s.path.as_path(), s)).collect();
+    if progress.cancelled() {
+        return None;
+    }
+    let known_by_path: HashMap<&Path, &Song> = known.iter().map(|s| (s.path.as_path(), s)).collect();
     let mut songs = Vec::with_capacity(found.music.len());
     let mut to_read = Vec::new();
     for (path, modified, size, cover) in found.music {
-        match known.get(path.as_path()) {
+        match known_by_path.get(path.as_path()) {
             Some(song) if song.modified == modified && song.size == size => {
                 songs.push(Song { cover, ..(*song).clone() });
                 progress.done.fetch_add(1, Ordering::Relaxed);
@@ -294,6 +361,7 @@ pub fn scan(folders: &[PathBuf], known: &[Song], progress: &Progress) -> Library
             _ => to_read.push((path, modified, size, cover)),
         }
     }
+    songs.extend(known.iter().filter(|s| found.unreadable.iter().any(|d| s.path.starts_with(d))).cloned());
     // Reading tags waits on the disk: several at a time.
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
     let next = AtomicUsize::new(0);
@@ -302,7 +370,9 @@ pub fn scan(folders: &[PathBuf], known: &[Song], progress: &Progress) -> Library
             .map(|_| {
                 s.spawn(|| {
                     let mut mine = Vec::new();
-                    while let Some((path, modified, size, cover)) = to_read.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    while !progress.cancelled()
+                        && let Some((path, modified, size, cover)) = to_read.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
                         mine.push(read_song(path, *modified, *size, cover.clone()));
                         progress.done.fetch_add(1, Ordering::Relaxed);
                     }
@@ -312,22 +382,34 @@ pub fn scan(folders: &[PathBuf], known: &[Song], progress: &Progress) -> Library
             .collect();
         jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
     });
+    if progress.cancelled() {
+        return None;
+    }
     songs.extend(read);
-    Library::new(songs, found.playlists, found.unplayable)
+    let mut library = Library::new(songs, found.playlists, found.unplayable);
+    library.unreadable = found.unreadable;
+    Some(library)
 }
 
 /// Every file under `dir`: hidden folders and folder links left out (a link can
 /// lead back up, round and round).
 fn walk(dir: &Path, found: &mut Found, progress: &Progress) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        log_debug!("can't read {}", dir.display());
+    if progress.cancelled() {
         return;
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            log_warn!("can't read {}: {e}", dir.display());
+            found.unreadable.push(dir.to_path_buf());
+            return;
+        }
     };
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with('.') {
+        if entry.file_name().to_string_lossy().starts_with('.') || hidden(&entry) {
             continue;
         }
         let Ok(kind) = entry.file_type() else { continue };
@@ -341,6 +423,12 @@ fn walk(dir: &Path, found: &mut Found, progress: &Progress) {
     for path in files {
         let ext = extension(&path);
         if playable(&ext).is_some() {
+            // A track's id is its path as text: one that isn't text can't be one.
+            if path.to_str().is_none() {
+                log_warn!("skipping a file whose name isn't UTF-8: {}", path.display());
+                found.unplayable += 1;
+                continue;
+            }
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
             found.music.push((path, modified, meta.len(), cover.clone()));
@@ -355,6 +443,20 @@ fn walk(dir: &Path, found: &mut Found, progress: &Progress) {
     for d in dirs {
         walk(&d, found, progress);
     }
+}
+
+/// Hidden or system on Windows (`$RECYCLE.BIN`, `System Volume Information`).
+#[cfg(windows)]
+fn hidden(entry: &std::fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    entry.metadata().is_ok_and(|m| m.file_attributes() & (HIDDEN | SYSTEM) != 0)
+}
+
+#[cfg(not(windows))]
+fn hidden(_entry: &std::fs::DirEntry) -> bool {
+    false
 }
 
 /// The cover picture among a folder's files, by the names players agree on.
@@ -379,6 +481,7 @@ fn read_song(path: &Path, modified: u64, size: u64, cover: Option<PathBuf>) -> S
         artists: vec![UNKNOWN_ARTIST.into()],
         album_artist: String::new(),
         album: String::new(),
+        folder_album: false,
         track: 0,
         disc: 0,
         year: 0,
@@ -389,21 +492,25 @@ fn read_song(path: &Path, modified: u64, size: u64, cover: Option<PathBuf>) -> S
         cover,
     };
     let options = ParseOptions::new().read_cover_art(false);
-    match Probe::open(path).and_then(|p| p.options(options).read()) {
-        Ok(file) => {
-            song.duration = file.properties().duration().as_secs_f64().round() as u32;
-            if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
-                apply_tags(&mut song, tag);
-            }
+    // A file that trips the tag reader up plays untagged rather than ending the scan.
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let file = Probe::open(path).and_then(|p| p.options(options).read())?;
+        let mut tagged = song.clone();
+        tagged.duration = file.properties().duration().as_secs_f64().round() as u32;
+        if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
+            apply_tags(&mut tagged, tag);
         }
-        Err(e) => log_debug!("tags of {}: {e}", path.display()),
-    }
-    if song.album_artist.is_empty() {
-        song.album_artist = song.artists[0].clone();
+        Ok::<_, lofty::error::FileParseError>(tagged)
+    }));
+    match read {
+        Ok(Ok(tagged)) => song = tagged,
+        Ok(Err(e)) => log_debug!("tags of {}: {e}", path.display()),
+        Err(_) => log_warn!("tags of {} couldn't be read", path.display()),
     }
     if song.album.is_empty() {
         // Untagged files: their folder is the album, as they were filed.
         song.album = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        song.folder_album = true;
     }
     song
 }
@@ -485,6 +592,7 @@ pub mod testing {
             artists: vec![artist.into()],
             album_artist: artist.into(),
             album: album.into(),
+            folder_album: false,
             track,
             disc: 1,
             year: 2000,
@@ -565,20 +673,21 @@ mod tests {
         std::fs::write(dir.join("mix.m3u8"), b"#EXTM3U\n").unwrap();
 
         let progress = Progress::default();
-        let lib = scan(std::slice::from_ref(&dir), &[], &progress);
+        let lib = scan(std::slice::from_ref(&dir), &[], &progress).unwrap();
         assert_eq!(lib.songs.len(), 2, "hidden folders are skipped");
         assert_eq!((progress.found.load(Ordering::Relaxed), progress.done.load(Ordering::Relaxed)), (2, 2));
         assert_eq!((lib.unplayable, lib.playlists.clone()), (1, vec![dir.join("mix.m3u8")]));
 
         let song = lib.song(&hunter.to_string_lossy()).unwrap();
         assert_eq!((song.title.as_str(), song.artists.clone(), song.album.as_str()), ("Hunter", vec!["Björk".to_string()], "Homogenic"));
-        assert_eq!((song.album_artist.as_str(), song.track, song.year, song.genre.as_str()), ("Björk", 1, 1997, "Electronic"));
+        assert_eq!((song.album_artist.as_str(), song.track, song.year, song.genre.as_str()), ("", 1, 1997, "Electronic"));
+        assert_eq!(lib.album(&song.album_key()).unwrap().artist, "Björk", "the album is by its songs' artist");
         assert_eq!(song.cover, Some(album.join("Cover.JPG")));
         assert_eq!(song.gain, Some(-3.5));
         assert_eq!(song.duration, 0, "a tenth of a second rounds down");
 
         let loose = lib.songs.iter().find(|s| s.title == "untitled track").expect("named after the file");
-        assert_eq!((loose.artists[0].as_str(), loose.album.as_str()), (UNKNOWN_ARTIST, "Loose"));
+        assert_eq!((loose.artists[0].as_str(), loose.album.as_str(), loose.folder_album), (UNKNOWN_ARTIST, "Loose", true));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -588,7 +697,7 @@ mod tests {
         let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
         wav(&a, &[(ItemKey::TrackTitle, "A")]);
         wav(&b, &[(ItemKey::TrackTitle, "B")]);
-        let first = scan(std::slice::from_ref(&dir), &[], &Progress::default());
+        let first = scan(std::slice::from_ref(&dir), &[], &Progress::default()).unwrap();
         // What the cache says of a: different, though the file isn't. Unchanged
         // files are taken from it as they are.
         let mut known = first.songs.clone();
@@ -596,7 +705,7 @@ mod tests {
         std::fs::remove_file(&b).unwrap();
         let c = dir.join("c.wav");
         wav(&c, &[(ItemKey::TrackTitle, "C")]);
-        let second = scan(std::slice::from_ref(&dir), &known, &Progress::default());
+        let second = scan(std::slice::from_ref(&dir), &known, &Progress::default()).unwrap();
         let titles: Vec<&str> = second.songs.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, vec!["From the cache", "C"], "b is gone, c is new");
 
@@ -604,6 +713,42 @@ mod tests {
         save_cache(&cache, &second.songs);
         assert_eq!(load_cache(&cache), second.songs);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_keeps_what_was_known() {
+        let dir = temp("unplugged");
+        let drive = dir.join("drive");
+        wav(&drive.join("a.wav"), &[(ItemKey::TrackTitle, "A")]);
+        let other = dir.join("other");
+        wav(&other.join("b.wav"), &[]);
+        let folders = vec![drive.clone(), other.clone()];
+        let known = scan(&folders, &[], &Progress::default()).unwrap().songs;
+        std::fs::remove_dir_all(&drive).unwrap();
+        let lib = scan(&folders, &known, &Progress::default()).unwrap();
+        assert_eq!(lib.songs.len(), 2, "the drive's songs stay");
+        assert_eq!(lib.unreadable, vec![drive]);
+
+        let progress = Progress::default();
+        progress.cancel.store(true, Ordering::Relaxed);
+        assert!(scan(&folders, &[], &progress).is_none(), "a cancelled scan gives nothing");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn untagged_albums_go_by_folder_and_many_artists_make_a_compilation() {
+        let various = |path: &str, artist: &str| Song { album_artist: String::new(), ..song(path, "T", artist, "Hits 1999", 1) };
+        let cd = |path: &str| Song { folder_album: true, album_artist: String::new(), ..song(path, "T", UNKNOWN_ARTIST, "CD1", 1) };
+        let lib = Library::new(
+            vec![various("/m/hits/1.mp3", "A"), various("/m/hits/2.mp3", "B"), cd("/m/x/CD1/1.mp3"), cd("/m/y/CD1/1.mp3")],
+            Vec::new(),
+            0,
+        );
+        assert_eq!(lib.albums.len(), 3, "one compilation; two folders called CD1 aren't one album");
+        let hits = lib.albums.iter().find(|a| a.title == "Hits 1999").unwrap();
+        assert_eq!((hits.artist.as_str(), hits.songs.len(), hits.compilation), (VARIOUS_ARTISTS, 2, true));
+        let art = |path: &str| lib.art(lib.song(path).unwrap()).unwrap();
+        assert_eq!(art("/m/hits/2.mp3"), art("/m/hits/1.mp3"), "one picture per album");
     }
 
     #[test]

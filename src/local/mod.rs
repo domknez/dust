@@ -48,6 +48,8 @@ pub struct ScanStatus {
     /// The library's size once scanned.
     pub songs: usize,
     pub unplayable: usize,
+    /// Folders that couldn't be read (a drive not plugged in).
+    pub unreadable: usize,
     /// Goes up each time a scan finishes, so pages can load again.
     pub generation: u64,
 }
@@ -61,6 +63,8 @@ struct Inner {
     playlists: Mutex<Vec<PathBuf>>,
     likes: Mutex<Likes>,
     scanning: AtomicBool,
+    /// The cache has been read (by the first scan, off the UI thread).
+    cache_read: AtomicBool,
     progress: Progress,
     generation: AtomicU64,
 }
@@ -70,8 +74,8 @@ struct Inner {
 pub struct Local(Arc<Inner>);
 
 impl Local {
-    /// The folders, with what the cache knows of them right away; a scan for
-    /// changes starts in the background.
+    /// The folders; in the background, what the cache knows of them, then a
+    /// scan for changes.
     pub fn open(folders: Vec<PathBuf>) -> Local {
         // Tests keep nothing in the listener's own settings folder.
         let data = if cfg!(test) { None } else { crate::settings::dir() };
@@ -81,17 +85,15 @@ impl Local {
     }
 
     fn with_data(folders: Vec<PathBuf>, data: Option<PathBuf>) -> Local {
-        let cached = data.as_ref().map(|d| library::load_cache(&d.join(library::CACHE_FILE))).unwrap_or_default();
-        // Only what's in these folders (they may have changed since).
-        let cached = cached.into_iter().filter(|s| folders.iter().any(|f| s.path.starts_with(f))).collect();
         let likes = data.as_ref().map(|d| load_likes(&d.join(LIKES_FILE))).unwrap_or_default();
         Local(Arc::new(Inner {
             folders,
             data,
-            library: RwLock::new(Arc::new(Library::new(cached, Vec::new(), 0))),
+            library: RwLock::new(Arc::new(Library::default())),
             playlists: Mutex::new(Vec::new()),
             likes: Mutex::new(likes),
             scanning: AtomicBool::new(false),
+            cache_read: AtomicBool::new(false),
             progress: Progress::default(),
             generation: AtomicU64::new(0),
         }))
@@ -115,7 +117,8 @@ impl Local {
     }
 
     /// Look through the folders again (in the background) for files added,
-    /// changed or gone; nothing if a scan is already going.
+    /// changed or gone; nothing if a scan is already going. The first one reads
+    /// the cache first, so the music is there before the scan ends.
     pub fn rescan(&self) {
         if self.0.scanning.swap(true, Ordering::AcqRel) {
             return;
@@ -124,24 +127,74 @@ impl Local {
         self.0.progress.done.store(0, Ordering::Relaxed);
         let me = self.clone();
         std::thread::spawn(move || {
+            // Scanning ends however the thread does.
+            struct Ended<'a>(&'a AtomicBool);
+            impl Drop for Ended<'_> {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::Release);
+                }
+            }
+            let ended = Ended(&me.0.scanning);
+            if !me.0.cache_read.swap(true, Ordering::AcqRel) {
+                me.read_cache();
+            }
             let started = std::time::Instant::now();
             let known = me.library();
-            let library = library::scan(&me.0.folders, &known.songs, &me.0.progress);
+            let Some(library) = library::scan(&me.0.folders, &known.songs, &me.0.progress) else {
+                log_info!("local files: scan given up");
+                return;
+            };
             log_info!(
-                "local files: {} songs, {} playlists, {} unplayable, in {:.1} s",
+                "local files: {} songs, {} playlists, {} unplayable, {} folders unreadable, in {:.1} s",
                 library.songs.len(),
                 library.playlists.len(),
                 library.unplayable,
+                library.unreadable.len(),
                 started.elapsed().as_secs_f64()
             );
-            if let Some(data) = &me.0.data {
+            let songs_changed = library.songs != known.songs;
+            if songs_changed && let Some(data) = &me.0.data {
                 library::save_cache(&data.join(library::CACHE_FILE), &library.songs);
             }
-            *me.playlists() = library.playlists.clone();
+            // Playlists made in dust while the scan ran stay; deleted ones stay gone.
+            let playlists_changed = {
+                let mut current = me.playlists();
+                let mut merged: Vec<PathBuf> = library.playlists.iter().chain(current.iter()).filter(|p| p.exists()).cloned().collect();
+                merged.sort();
+                merged.dedup();
+                let changed = merged != *current;
+                *current = merged;
+                changed
+            };
+            let changed =
+                songs_changed || playlists_changed || library.unplayable != known.unplayable || library.unreadable != known.unreadable;
             *me.0.library.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(library);
-            me.0.generation.fetch_add(1, Ordering::AcqRel);
-            me.0.scanning.store(false, Ordering::Release);
+            // Done before it's told, so whoever sees the new library sees no scan.
+            drop(ended);
+            if changed {
+                me.0.generation.fetch_add(1, Ordering::AcqRel);
+            }
         });
+    }
+
+    /// What the cache knows of these folders, in place of the empty library.
+    fn read_cache(&self) {
+        let Some(data) = &self.0.data else { return };
+        let cached: Vec<_> = library::load_cache(&data.join(library::CACHE_FILE))
+            .into_iter()
+            // Only what's in these folders (they may have changed since).
+            .filter(|s| self.0.folders.iter().any(|f| s.path.starts_with(f)))
+            .collect();
+        if cached.is_empty() {
+            return;
+        }
+        *self.0.library.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(Library::new(cached, Vec::new(), 0));
+        self.0.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Give up a scan going on (the folders are changing or being removed).
+    pub fn stop(&self) {
+        self.0.progress.cancel.store(true, Ordering::Relaxed);
     }
 
     pub fn scan_status(&self) -> ScanStatus {
@@ -152,6 +205,7 @@ impl Local {
             done: self.0.progress.done.load(Ordering::Relaxed),
             songs: library.songs.len(),
             unplayable: library.unplayable,
+            unreadable: library.unreadable.len(),
             generation: self.0.generation.load(Ordering::Acquire),
         }
     }
@@ -175,27 +229,86 @@ impl Local {
     }
 }
 
-/// The picture of a file: the cover next to it, else the one inside it (the
-/// cover loader reads both; see `ui::covers`).
-pub fn art_of(song: &library::Song) -> Option<Art> {
-    match &song.cover {
-        Some(cover) => Art::new(format!("{FILE_ART}{}", cover.to_string_lossy())),
-        None => Art::new(format!("{EMBEDDED_ART}{}", song.path.to_string_lossy())),
-    }
-}
-
 /// Picture names: a picture file, or the first picture inside a music file.
 pub const FILE_ART: &str = "file:";
 pub const EMBEDDED_ART: &str = "embedded:";
+/// Pictures of local files, as the cover loader is asked for them:
+/// `local:<size>:<picture name>`.
+const LOCAL_ART: &str = "local:";
 
-/// The picture inside a music file, as its bytes.
-pub fn embedded_picture(path: &Path) -> Option<Vec<u8>> {
+/// The address the cover loader is given for a picture, `size` px across.
+pub fn art_url(art: &Art, size: u32) -> String {
+    format!("{LOCAL_ART}{size}:{}", art.as_str())
+}
+
+/// For an address from [`art_url`]: the size asked for, and the picture's bytes
+/// (Ok(None) when there's none; Err when the file can't be read now). None for
+/// any other address.
+pub fn picture(url: &str) -> Option<(u32, std::io::Result<Option<Vec<u8>>>)> {
+    let (size, name) = url.strip_prefix(LOCAL_ART)?.split_once(':')?;
+    let size = size.parse().ok()?;
+    let bytes = if let Some(path) = name.strip_prefix(FILE_ART) {
+        std::fs::read(path).map(Some)
+    } else {
+        embedded_picture(Path::new(name.strip_prefix(EMBEDDED_ART)?))
+    };
+    Some((size, bytes))
+}
+
+/// The picture inside a music file, as its bytes. A file that trips the tag
+/// reader up has none.
+fn embedded_picture(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     use lofty::file::TaggedFileExt;
-    let file = lofty::probe::Probe::open(path).ok()?.read().ok()?;
-    let tags = file.primary_tag().into_iter().chain(file.tags());
-    let pictures: Vec<_> = tags.flat_map(|t| t.pictures()).collect();
-    let front = pictures.iter().find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront).or(pictures.first())?;
-    Some(front.data().to_vec())
+    let probe = lofty::probe::Probe::open(path).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let file = probe.read().ok()?;
+        let pictures: Vec<_> = file.tags().iter().flat_map(|t| t.pictures()).collect();
+        let front = pictures.iter().find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront).or(pictures.first())?;
+        Some(front.data().to_vec())
+    }));
+    Ok(found.unwrap_or_default())
+}
+
+/// The address the system's media controls get for a picture: local ones as a
+/// `file://` URL (a picture inside a music file copied out once, to a temporary
+/// file); others as they are.
+pub fn for_system(url: String) -> Option<String> {
+    let Some(rest) = url.strip_prefix(LOCAL_ART) else { return Some(url) };
+    let (_, name) = rest.split_once(':')?;
+    let path = match name.strip_prefix(FILE_ART) {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let source = Path::new(name.strip_prefix(EMBEDDED_ART)?);
+            let mut hash = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(source, &mut hash);
+            let copy = std::env::temp_dir().join("dust-covers").join(format!("{:016x}", std::hash::Hasher::finish(&hash)));
+            if !copy.exists() {
+                let bytes = embedded_picture(source).ok()??;
+                std::fs::create_dir_all(copy.parent()?).ok()?;
+                std::fs::write(&copy, bytes).ok()?;
+            }
+            copy
+        }
+    };
+    Some(file_url(&path))
+}
+
+/// `path` as a `file://` URL: escaped as URLs are, except on Windows, where the
+/// media controls read the path after `file://` as it is.
+fn file_url(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        return format!("file://{text}");
+    }
+    let mut url = String::from("file://");
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            url.push(char::from(b));
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url
 }
 
 fn load_likes(path: &Path) -> Likes {
@@ -247,6 +360,28 @@ mod tests {
     }
 
     #[test]
+    fn pictures_are_read_from_their_files() {
+        let dir = std::env::temp_dir().join(format!("dust-local-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cover = dir.join("my cover.jpg");
+        std::fs::write(&cover, b"jpeg bytes").unwrap();
+        let url = art_url(&Art::new(format!("{FILE_ART}{}", cover.display())).unwrap(), 336);
+        let (size, bytes) = picture(&url).unwrap();
+        assert_eq!((size, bytes.unwrap()), (336, Some(b"jpeg bytes".to_vec())));
+        assert!(picture("https://cdn.example/x.jpg").is_none());
+        let song = dir.join("a.wav");
+        library::testing::wav(&song, &[]);
+        let embedded = art_url(&Art::new(format!("{EMBEDDED_ART}{}", song.display())).unwrap(), 80);
+        assert_eq!(picture(&embedded).unwrap().1.unwrap(), None, "a file without a picture");
+        assert!(picture(&art_url(&Art::new(format!("{FILE_ART}/gone.jpg")).unwrap(), 80)).unwrap().1.is_err());
+        #[cfg(not(windows))]
+        assert_eq!(for_system(url).unwrap(), format!("file://{}", cover.display()).replace(' ', "%20"));
+        assert_eq!(for_system("https://x/y.jpg".into()).as_deref(), Some("https://x/y.jpg"));
+        assert_eq!(for_system(embedded), None, "no picture to copy out");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_scan_fills_the_library_and_says_so() {
         let dir = std::env::temp_dir().join(format!("dust-local-open-{}", std::process::id()));
         let music = dir.join("music");
@@ -261,8 +396,10 @@ mod tests {
         }
         let status = local.scan_status();
         assert_eq!((status.scanning, status.songs, status.found, status.done), (false, 1, 1, 1));
-        // The next start has it straight away, from the cache.
-        assert_eq!(Local::with_data(vec![music], Some(dir.clone())).library().songs.len(), 1);
+        // The next start has it from the cache before its scan.
+        let next = Local::with_data(vec![music], Some(dir.clone()));
+        next.read_cache();
+        assert_eq!((next.library().songs.len(), next.scan_status().generation), (1, 1));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
