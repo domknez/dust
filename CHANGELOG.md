@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Global shortcuts, off until turned on (Settings → *General*): play/pause, next,
+  previous, love and don't play this from any app (`⌃⌥⌘` P/N/B/L/D on macOS,
+  Ctrl+Alt+Shift with Space and the arrows on Windows and Linux on X11)
+
 ## 0.46.0 (2026-12-10)
 
 - Party mode (Settings → *Devices*, with the phone remote on): guests scan a code of
