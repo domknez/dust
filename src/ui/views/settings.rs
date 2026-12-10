@@ -111,6 +111,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
     (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
     (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
+    (Section::General, "Global shortcuts", "hotkeys keyboard background media keys system wide", Needs::Nothing),
     (Section::Devices, "Party mode", "guests party queue add songs friends", Needs::Nothing),
     (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
     (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
@@ -294,6 +295,35 @@ impl App {
             if widgets::switch_row(ui, "Notify on track change", Some(sub), self.prefs.notify_tracks, true).clicked() {
                 acts.push(Action::ToggleNotifyTracks);
             }
+        }
+        self.global_keys_settings(ui, acts);
+    }
+
+    /// Global shortcuts: on or off, and while on, the keys.
+    fn global_keys_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        ui.add_space(14.0);
+        widgets::caption(ui, "GLOBAL SHORTCUTS");
+        let on = self.prefs.global_keys;
+        let sub = Some("Play, skip, love and don't play from any app, with dust in the background");
+        if widgets::switch_row(ui, "Global shortcuts", sub, on, true).clicked() {
+            acts.push(Action::GlobalKeys(!on));
+        }
+        if let Some(error) = &self.global_keys_error {
+            let why =
+                if cfg!(target_os = "linux") { "They need an X11 session; Wayland doesn't let apps set them" } else { error.as_str() };
+            note(ui, &format!("They couldn't be set: {why}."));
+            return;
+        }
+        let Some(keys) = &self.global_keys else { return };
+        ui.add_space(8.0);
+        for key in crate::ui::global_keys::GlobalKey::ALL {
+            let taken = keys.taken.contains(&key);
+            ui.horizontal(|ui| {
+                let shown = RichText::new(key.keys()).font(ty::BODY.font()).color(if taken { colors().faint } else { colors().text });
+                ui.add_sized([150.0, 20.0], egui::Label::new(shown));
+                let what = if taken { format!("{} — another app has these keys", key.label()) } else { key.label().to_string() };
+                ui.label(RichText::new(what).font(ty::META.font()).color(colors().dim));
+            });
         }
     }
 

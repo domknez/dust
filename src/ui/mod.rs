@@ -34,6 +34,7 @@ mod episodes;
 mod files;
 mod format;
 mod genres;
+mod global_keys;
 mod history;
 mod import;
 mod library;

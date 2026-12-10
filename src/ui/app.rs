@@ -5,6 +5,7 @@ use super::action::{Action, Actions};
 use super::browse::Browse;
 use super::covers::Covers;
 use super::crate_store::Crate;
+use super::global_keys::GlobalKeys;
 use super::history::Visit;
 use super::library::Library;
 use super::load::{Jobs, Load};
@@ -187,6 +188,9 @@ pub struct App {
     pub(super) remote: Option<super::remote::RemoteState>,
     now_playing: Option<NowPlaying>,
     taskbar: Option<Taskbar>,
+    /// Global shortcuts while they're on, or why they couldn't be.
+    pub(super) global_keys: Option<GlobalKeys>,
+    pub(super) global_keys_error: Option<String>,
     /// The track last told in a notification.
     track_notices: super::notify::TrackNotices,
     pub(super) updates: Updates,
@@ -222,6 +226,7 @@ impl App {
         app.apply_remote(ctx);
         app.now_playing = NowPlaying::start(cc, app.player.clone());
         app.taskbar = Taskbar::start(cc, app.player.clone());
+        app.apply_global_keys(ctx);
         super::notify::probe();
         if app.prefs.notify_tracks {
             let ctx = cc.egui_ctx.clone();
@@ -290,6 +295,8 @@ impl App {
             remote: None,
             now_playing: None,
             taskbar: None,
+            global_keys: None,
+            global_keys_error: None,
             track_notices: Default::default(),
             toasts: Toasts::default(),
             queued_flash: None,
@@ -791,6 +798,7 @@ impl App {
         }
         self.notify_new_track(ctx, &st);
         self.remote_tick(ctx, &st);
+        self.global_keys_tick(ctx, &st);
         // Also in the mini player, so an error doesn't show late, once back.
         self.toasts.player_error(ctx, st.error.as_deref());
         self.status = Some(st);
