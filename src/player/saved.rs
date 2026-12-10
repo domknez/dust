@@ -182,6 +182,7 @@ pub(crate) fn decode_track(v: &Value) -> Option<Track> {
         available: v["available"].as_bool().unwrap_or(true),
         available_from: s("available_from"),
         gain: v["gain"].as_f64().map(|g| g as f32),
+        guest: None,
         origin,
     })
 }
@@ -211,6 +212,7 @@ mod tests {
             album_id: "302127".into(),
             art: Art::new("cover/md5"),
             gain: Some(-2.5),
+            guest: None,
             origin: Origin::Deezer(DeezerSong { token: "tok".into(), fallback: Some((9, "tok2".into())) }),
             ..Track::test(id)
         }

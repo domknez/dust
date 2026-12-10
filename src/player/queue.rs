@@ -184,6 +184,26 @@ impl Queue {
         self.dirty = true;
     }
 
+    /// A guest's pick from the phone remote's party page: after the guests' picks
+    /// already waiting, so they play in the order asked, else right after the
+    /// track playing. False (nothing added) when it's already waiting.
+    pub fn add_guest(&mut self, track: Track) -> bool {
+        if self.tracks.is_empty() {
+            self.index = 0;
+            self.tracks.push(track);
+            self.dirty = true;
+            return true;
+        }
+        let next = self.index + 1;
+        if self.tracks[next.min(self.tracks.len())..].iter().any(|t| t.id == track.id) {
+            return false;
+        }
+        let at = (next..self.tracks.len()).rev().find(|&i| self.tracks[i].guest.is_some()).map_or(next, |i| i + 1);
+        self.tracks.insert(at.min(self.tracks.len()), track);
+        self.dirty = true;
+        true
+    }
+
     /// Append tracks not already queued (Flow batches overlap) and not banned.
     /// Returns whether any were added.
     pub fn extend_unique(&mut self, tracks: Vec<Track>) -> bool {
@@ -336,6 +356,24 @@ mod tests {
         q.enqueue(vec![t(3)]);
         assert_eq!(ids(&q), [1, 2, 3]);
         assert_eq!(q.current().map(number), Some(1));
+    }
+
+    #[test]
+    fn guests_picks_wait_in_the_order_asked_before_the_rest() {
+        let guest = |id, name: &str| Track { guest: Some(name.into()), ..t(id) };
+        let mut q = Queue::default();
+        assert!(q.add_guest(guest(9, "Ana")), "an empty queue takes it");
+        assert_eq!((ids(&q), q.index()), (vec![9], 0));
+        let mut q = Queue::default();
+        q.replace((1..=4).map(t).collect(), 1);
+        assert!(q.add_guest(guest(7, "Ana")));
+        assert!(q.add_guest(guest(8, "Ivo")));
+        assert_eq!(ids(&q), [1, 2, 7, 8, 3, 4], "after the one playing, then after the last guest's");
+        assert!(!q.add_guest(guest(8, "Ana")), "already waiting");
+        assert!(!q.add_guest(guest(3, "Ana")), "already queued");
+        assert!(q.add_guest(guest(1, "Ana")), "played already: may come again");
+        assert_eq!(ids(&q), [1, 2, 7, 8, 1, 3, 4]);
+        assert_eq!(q.current().map(number), Some(2));
     }
 
     #[test]

@@ -312,6 +312,13 @@ impl Engine {
 
             Cmd::Enqueue(tracks) => self.queue.enqueue(tracks),
             Cmd::PlayNext(tracks) => self.queue.play_next(tracks),
+            Cmd::GuestPick(track) => {
+                if self.queue.is_empty() {
+                    self.handle(Cmd::Play(vec![*track], 0));
+                } else {
+                    self.queue.add_guest(*track);
+                }
+            }
             Cmd::Remove(i) => match self.queue.remove(i) {
                 Removed::Current { replaced: true } => self.start_track(0.0),
                 Removed::Current { replaced: false } => self.stop(),
@@ -1624,6 +1631,19 @@ mod tests {
         e.handle(Cmd::Toggle);
         assert_eq!(now_playing(&e), Some(2));
         assert!(e.playing);
+    }
+
+    #[test]
+    fn a_guests_pick_plays_with_nothing_queued_else_waits_its_turn() {
+        let (mut e, _library, _tx) = engine(FakeLibrary::default());
+        let guest = |id| Track { guest: Some("Ana".into()), ..track(id, 5) };
+        e.handle(Cmd::GuestPick(Box::new(guest(1))));
+        assert_eq!(now_playing(&e), Some(1), "nothing was queued: it plays");
+        e.handle(Cmd::Enqueue(vec![track(2, 5)]));
+        e.handle(Cmd::GuestPick(Box::new(guest(3))));
+        e.handle(Cmd::GuestPick(Box::new(guest(4))));
+        let order: Vec<u64> = (0..4).filter_map(|i| e.queue.get(i)).map(|t| n(&t.id)).collect();
+        assert_eq!(order, [1, 3, 4, 2]);
     }
 
     fn on_album(id: u64, album: &str) -> Track {

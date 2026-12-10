@@ -3,12 +3,18 @@
 //! (`POST /api/cmd`, `{"do": "next"}` and the like).
 
 use super::{Request, View};
-use crate::model::TrackId;
+use crate::model::{Track, TrackId};
 use crate::player::{Cmd, State, Status};
 use serde_json::{Value, json};
 
 /// Tracks after the one playing that the page lists.
 const UPCOMING: usize = 50;
+/// Songs a guest may have waiting in the queue at once.
+pub const GUEST_WAITING: usize = 3;
+/// The longest guest name kept, in characters.
+const GUEST_NAME: usize = 24;
+/// Songs a search shows a guest.
+const FOUND: usize = 25;
 
 /// What the page shows: the player's `status` and what the app knows (`view`).
 pub fn state(status: &Status, view: &View) -> Value {
@@ -39,7 +45,7 @@ pub fn state(status: &Status, view: &View) -> Value {
         .enumerate()
         .skip(status.index + 1)
         .take(UPCOMING)
-        .map(|(index, t)| json!({ "index": index, "title": t.title, "artist": t.artist }))
+        .map(|(index, t)| json!({ "index": index, "title": t.title, "artist": t.artist, "guest": t.guest.as_deref() }))
         .collect();
     let moods: Vec<Value> = view.moods.iter().map(|(title, tuning)| json!({ "title": title, "tuning": tuning })).collect();
     json!({
@@ -56,6 +62,41 @@ pub fn state(status: &Status, view: &View) -> Value {
         "can": { "like": view.can_like, "ban": view.can_ban },
         "error": status.error,
     })
+}
+
+/// What a search found that a guest may add: songs that play now.
+pub fn found(tracks: &[Track]) -> Vec<&Track> {
+    tracks.iter().filter(|t| t.available && !t.is_episode()).take(FOUND).collect()
+}
+
+/// The songs a search found, for the page.
+pub fn found_json(tracks: &[&Track]) -> Value {
+    let tracks: Vec<Value> = tracks
+        .iter()
+        .map(|t| json!({ "id": t.id.as_str(), "title": t.title, "artist": t.artist, "album": t.album, "duration": t.duration }))
+        .collect();
+    json!({ "tracks": tracks })
+}
+
+/// A guest's pick in a request's `body` (`{"id": …, "name": …}`): the song's id
+/// and the guest's name, tidied; None without either.
+pub fn guest_pick(body: &[u8]) -> Option<(TrackId, String)> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let id = v["id"].as_str().filter(|id| !id.is_empty()).map(TrackId::new)?;
+    let name: String = v["name"].as_str()?.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(GUEST_NAME).collect();
+    (!name.is_empty()).then_some((id, name))
+}
+
+/// Why a guest's pick isn't added, if it isn't: it's waiting already, or they
+/// have as many waiting as they may.
+pub fn refuse_pick(status: &Status, id: &TrackId, guest: &str) -> Option<&'static str> {
+    let upcoming = || status.queue.iter().skip(status.index + 1);
+    if upcoming().any(|t| t.id == *id) {
+        return Some("It's in the queue already");
+    }
+    let waiting = upcoming().filter(|t| t.guest.as_deref() == Some(guest)).count();
+    (waiting >= GUEST_WAITING).then_some("You have 3 songs waiting; add more once one has played")
 }
 
 /// What a command asks for: the player's to do, or the app's.
@@ -111,6 +152,41 @@ mod tests {
         for bad in [r#"{"do":"like"}"#, r#"{"do":"volume"}"#, r#"{"do":"format"}"#, "[]", "not json"] {
             assert!(cmd(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_guests_pick_needs_a_song_and_a_tidy_name() {
+        let pick = |text: &str| guest_pick(text.as_bytes());
+        assert_eq!(pick(r#"{"id":"7","name":"  Ana \n Marija  "}"#), Some((TrackId::from(7), "Ana Marija".into())));
+        assert_eq!(pick(&format!(r#"{{"id":"7","name":"{}"}}"#, "x".repeat(40))).map(|(_, n)| n.len()), Some(GUEST_NAME));
+        for bad in [r#"{"id":"7","name":" "}"#, r#"{"id":"","name":"Ana"}"#, r#"{"name":"Ana"}"#, "nope"] {
+            assert!(pick(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn guests_wait_their_turn_a_few_songs_each() {
+        let by = |id, guest: Option<&str>| Track { guest: guest.map(Into::into), ..Track::test(id) };
+        let queue = vec![by(1, Some("Ana")), by(2, None), by(3, Some("Ana")), by(4, Some("Ana")), by(5, Some("Ivo"))];
+        let status = Status { track: Some(queue[1].clone()), index: 1, queue: Arc::new(queue), ..Default::default() };
+        assert!(refuse_pick(&status, &TrackId::from(5), "Ivo").is_some(), "waiting already");
+        assert_eq!(refuse_pick(&status, &TrackId::from(1), "Ivo"), None, "played already: may come again");
+        assert_eq!(refuse_pick(&status, &TrackId::from(9), "Ana"), None, "two of hers wait; the one played doesn't count");
+        let full = Status { index: 0, ..status };
+        assert!(refuse_pick(&full, &TrackId::from(9), "Ana").is_none(), "her first one is playing");
+        let queue = vec![by(1, None), by(2, Some("Ana")), by(3, Some("Ana")), by(4, Some("Ana"))];
+        let status = Status { index: 0, queue: Arc::new(queue), ..Default::default() };
+        assert!(refuse_pick(&status, &TrackId::from(9), "Ana").is_some(), "three waiting");
+        assert!(refuse_pick(&status, &TrackId::from(9), "Ivo").is_none());
+    }
+
+    #[test]
+    fn guests_find_songs_that_play() {
+        let soon = Track { available: false, ..Track::test(2) };
+        let tracks = vec![Track::test(1), soon, Track::test(3)];
+        let found = found(&tracks);
+        assert_eq!(found.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["1", "3"]);
+        assert_eq!(found_json(&found)["tracks"][1]["title"], "Song 3");
     }
 
     #[test]

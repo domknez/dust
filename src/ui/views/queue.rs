@@ -138,6 +138,15 @@ impl App {
             let dot = Rect::from_center_size(corner, Vec2::splat(14.0));
             ui.interact(dot, ui.scope_id().with(("new-to-you", i)), Sense::hover()).on_hover_text("New to you: not in your play history");
         }
+        // A guest's pick from party mode: their initial on the cover's corner.
+        if let Some(guest) = &track.guest {
+            let corner = pos2(rect.left() + 6.0 + metrics::LIST_ART, rect.center().y + metrics::LIST_ART / 2.0);
+            ui.painter().circle(corner, 8.0, p.accent, egui::Stroke::new(2.0, p.surface));
+            let initial: String = guest.chars().next().into_iter().flat_map(char::to_uppercase).collect();
+            ui.painter().text(corner, egui::Align2::CENTER_CENTER, initial, ty::SMALL.font(), p.on_accent);
+            let badge = Rect::from_center_size(corner, Vec2::splat(18.0));
+            ui.interact(badge, ui.scope_id().with(("guest", i)), Sense::hover()).on_hover_text(format!("Added by {guest}"));
+        }
         let remove = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), Vec2::splat(24.0));
         let over_remove = resp.hover_pos().is_some_and(|pos| remove.contains(pos));
         if show_remove {

@@ -72,6 +72,7 @@ pub fn song(v: &Value) -> Option<Track> {
         available: true,
         available_from: String::new(),
         gain: gain(&v["replayGain"]),
+        guest: None,
         origin: Origin::Server(ServerSong { suffix: text(&v["suffix"]).to_lowercase() }),
     })
 }

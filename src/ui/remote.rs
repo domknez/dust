@@ -1,5 +1,5 @@
-//! The app's side of the [phone remote](crate::remote): turning it on and off,
-//! keeping its view of the app up to date, and doing what phones ask.
+//! The app's side of the [phone remote](crate::remote): turning it and party mode
+//! on and off, keeping its view of the app up to date, and doing what phones ask.
 
 use crate::model::{BanEntry, ItemKind, Likeable};
 use crate::output::Output;
@@ -38,6 +38,7 @@ impl App {
                         let port = remote.port();
                         self.prefs.update(|p| p.remote_port = port);
                         self.remote = Some(RemoteState { remote, refreshed: None });
+                        self.apply_party();
                     }
                     Err(e) => {
                         log_warn!("phone remote: {e}");
@@ -64,10 +65,38 @@ impl App {
         }
     }
 
+    /// Let guests in with the party code while party mode is on (making the code
+    /// first), and no one while it's off.
+    fn apply_party(&mut self) {
+        if self.prefs.party && self.prefs.party_key.is_empty() {
+            let key = new_key();
+            self.prefs.update(|p| p.party_key = key);
+        }
+        if let Some(state) = &self.remote {
+            state.remote.set_guest_key(self.prefs.party.then(|| self.prefs.party_key.clone()));
+        }
+    }
+
+    pub(super) fn set_party(&mut self, on: bool) {
+        self.prefs.update(|p| p.party = on);
+        self.apply_party();
+    }
+
+    /// A new party code: every guest let in before needs it.
+    pub(super) fn new_party_key(&mut self) {
+        let key = new_key();
+        self.prefs.update(|p| p.party_key = key);
+        self.apply_party();
+    }
+
     /// What phones asked for, done; and the remote's view brought up to date.
-    pub(super) fn remote_tick(&mut self, st: &Status) {
+    pub(super) fn remote_tick(&mut self, ctx: &egui::Context, st: &Status) {
         let Some(state) = &self.remote else { return };
         for request in state.remote.requests() {
+            if let Request::GuestAdded { guest, title } = request {
+                self.toasts.info(ctx, format!("{guest} added {title}"));
+                continue;
+            }
             self.remote_request(request, st);
         }
         if self.remote.as_ref().is_some_and(|s| s.refreshed.is_some_and(|at| at.elapsed() < REFRESH)) {
@@ -76,6 +105,7 @@ impl App {
         let view = self.remote_view(st);
         if let Some(state) = &mut self.remote {
             state.remote.set_view(view);
+            state.remote.set_source(self.client.clone());
             state.refreshed = Some(Instant::now());
         }
     }
@@ -107,6 +137,8 @@ impl App {
                 }
             }
             Request::Flow(tuning) => self.player.send(Cmd::PlayFlow(tuning)),
+            // Toasted in `remote_tick`.
+            Request::GuestAdded { .. } => return,
         }
         // Show the phone the outcome on its next look.
         if let Some(state) = &mut self.remote {
@@ -174,6 +206,23 @@ mod tests {
         assert_ne!(t.app.prefs.remote_key, key);
         t.app.set_remote(&t.ctx, false);
         assert!(t.app.remote.is_none() && !t.app.prefs.remote_on);
+    }
+
+    #[test]
+    fn party_mode_lets_guests_in_with_a_code_of_their_own() {
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        t.app.set_remote(&t.ctx, true);
+        let remote = |t: &TestApp| t.app.remote.as_ref().unwrap().remote.guest_url();
+        assert!(remote(&t).is_none(), "off: no guest link");
+        t.app.set_party(true);
+        let key = t.app.prefs.party_key.clone();
+        assert_eq!(key.len(), 32);
+        assert_ne!(key, t.app.prefs.remote_key, "not the phone remote's");
+        t.app.new_party_key();
+        assert_ne!(t.app.prefs.party_key, key);
+        t.app.set_party(false);
+        assert!(remote(&t).is_none());
     }
 
     #[test]

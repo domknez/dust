@@ -9,6 +9,10 @@
 //! the remote's key: it's then kept in a cookie, so the address bar and later
 //! visits don't show it. A new key locks out every phone let in before.
 //!
+//! Party mode lets guests in too, with a key of their own (the party code): their
+//! page shows what's playing and what's next, and finds songs to add to it, a few
+//! each at a time. They can't control playback.
+//!
 //! The server runs on threads of its own. What it needs from the player it reads
 //! and sends through a [`PlayerHandle`]; what only the app knows (likes, the
 //! speakers, Flow's moods) the app puts in its [`View`] as it changes, and what
@@ -17,8 +21,9 @@
 pub mod api;
 mod http;
 
-use crate::model::TrackId;
+use crate::model::{Track, TrackId};
 use crate::player::PlayerHandle;
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -67,6 +72,8 @@ pub enum Request {
     Output(String),
     /// Endless play, tuned to this mood or genre (None for plain).
     Flow(Option<String>),
+    /// A guest added a song (it's queued already): for a toast.
+    GuestAdded { guest: String, title: String },
 }
 
 /// What the server threads share.
@@ -81,6 +88,14 @@ struct Shared {
     cover: Mutex<Option<Cover>>,
     /// Connections being served.
     connections: AtomicUsize,
+    /// Party mode's key; empty while it's off.
+    guest_key: Mutex<String>,
+    /// The source guests search; None without one.
+    source: Mutex<Option<crate::source::Shared>>,
+    /// Songs searches found, by id: what guests may add.
+    found: Mutex<HashMap<TrackId, Track>>,
+    /// Held while a search runs: one at a time, whoever asks.
+    searching: Mutex<()>,
 }
 
 /// A cover fetched for the page: where from, and the image and its type.
@@ -93,6 +108,10 @@ struct Cover {
 impl Shared {
     fn key(&self) -> String {
         self.key.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn guest_key(&self) -> String {
+        self.guest_key.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn view(&self) -> View {
@@ -135,6 +154,10 @@ impl Remote {
             repaint: Box::new(repaint),
             cover: Mutex::default(),
             connections: AtomicUsize::new(0),
+            guest_key: Mutex::default(),
+            source: Mutex::default(),
+            found: Mutex::default(),
+            searching: Mutex::new(()),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -154,6 +177,27 @@ impl Remote {
         *self.shared.key.lock().unwrap_or_else(PoisonError::into_inner) = key;
     }
 
+    /// Party mode on, with this key for guests, or off (None): guests let in before
+    /// are out once it's off or the key is new.
+    pub fn set_guest_key(&self, key: Option<String>) {
+        *self.shared.guest_key.lock().unwrap_or_else(PoisonError::into_inner) = key.unwrap_or_default();
+    }
+
+    /// The source guests' searches go to.
+    pub fn set_source(&self, source: Option<crate::source::Shared>) {
+        let mut kept = self.shared.source.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = match (&*kept, &source) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            *kept = source;
+            // Songs of another account aren't to be added.
+            self.shared.found.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        }
+    }
+
     /// What the app knows changed.
     pub fn set_view(&self, view: View) {
         *self.shared.view.lock().unwrap_or_else(PoisonError::into_inner) = view;
@@ -167,6 +211,20 @@ impl Remote {
     /// The address a phone opens (with the key), on this computer's address in
     /// the local network; None without one.
     pub fn url(&self) -> Option<String> {
+        Some(format!("{}/?k={}", self.base()?, self.shared.key()))
+    }
+
+    /// The address guests open while party mode is on; None while it's off.
+    pub fn guest_url(&self) -> Option<String> {
+        let key = self.shared.guest_key();
+        if key.is_empty() {
+            return None;
+        }
+        Some(format!("{}/?g={key}", self.base()?))
+    }
+
+    /// `http://<this computer>:<port>`.
+    fn base(&self) -> Option<String> {
         let mut address = self.address.lock().unwrap_or_else(PoisonError::into_inner);
         let ip = match *address {
             Some((at, ip)) if at.elapsed() < ADDRESS_KEPT => ip,
@@ -176,7 +234,7 @@ impl Remote {
                 ip
             }
         }?;
-        Some(format!("http://{ip}:{}/?k={}", self.port, self.shared.key()))
+        Some(format!("http://{ip}:{}", self.port))
     }
 }
 
@@ -277,6 +335,38 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         let head = get(remote.port(), "HEAD / HTTP/1.1\r\nCookie: dust_key=k3y\r\n\r\n");
         assert!(head.starts_with("HTTP/1.1 200") && head.ends_with("\r\n\r\n"), "HEAD: the head alone");
+    }
+
+    #[test]
+    fn guests_get_their_own_page_and_add_songs_only() {
+        let (player, commands) = PlayerHandle::detached();
+        let remote = Remote::start(0, "k3y".into(), player, || {}).unwrap();
+        let port = remote.port();
+        assert!(get(port, "GET /?g=p4rty HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 403"), "party mode is off");
+        remote.set_guest_key(Some("p4rty".into()));
+        let welcome = get(port, "GET /?g=p4rty HTTP/1.1\r\n\r\n");
+        assert!(welcome.contains("Set-Cookie: dust_guest=p4rty;"), "{welcome}");
+        let guest = |request: &str, body: &str| {
+            let head = format!("{request} HTTP/1.1\r\nCookie: dust_guest=p4rty\r\nX-Dust: 1\r\nContent-Length: {}\r\n\r\n", body.len());
+            get(port, &(head + body))
+        };
+        assert!(guest("GET /", "").contains("dust · party"));
+        assert!(guest("GET /api/state", "").starts_with("HTTP/1.1 200"));
+        assert!(guest("POST /api/cmd", r#"{"do":"next"}"#).starts_with("HTTP/1.1 404"), "no control");
+        assert!(guest("GET /api/search?q=", "").starts_with("HTTP/1.1 400"));
+        assert!(guest("GET /api/search?q=x", "").starts_with("HTTP/1.1 503"), "no source");
+        let add = r#"{"id":"7","name":"Ana"}"#;
+        assert!(guest("POST /api/add", add).starts_with("HTTP/1.1 404"), "not found by a search");
+        remote.shared.found.lock().unwrap().insert(TrackId::from(7), Track::test(7));
+        assert!(guest("POST /api/add", add).starts_with("HTTP/1.1 204"));
+        let picked = commands.try_iter().find_map(|c| match c {
+            crate::player::Cmd::GuestPick(t) => Some((t.id.clone(), t.guest.clone())),
+            _ => None,
+        });
+        assert_eq!(picked, Some((TrackId::from(7), Some("Ana".into()))));
+        assert_eq!(remote.requests(), [Request::GuestAdded { guest: "Ana".into(), title: "Song 7 · A".into() }]);
+        remote.set_guest_key(None);
+        assert!(guest("GET /api/state", "").starts_with("HTTP/1.1 403"), "out once it's off");
     }
 
     #[test]
