@@ -51,6 +51,18 @@ pub struct Guest {
 /// little, few up.
 pub const REFERENCE_ABOVE_REPLAYGAIN: f32 = 4.0;
 
+/// The turn (dB) a track's ReplayGain track gain asks for at dust's reference (0
+/// is what some taggers write for none). Up only as far as its track peak (1 is
+/// full scale) leaves room; not at all without one.
+pub fn replay_gain_turn(track_gain: f64, track_peak: Option<f64>) -> Option<f32> {
+    if track_gain == 0.0 || !track_gain.is_finite() {
+        return None;
+    }
+    let gain = track_gain as f32 + REFERENCE_ABOVE_REPLAYGAIN;
+    let room = track_peak.filter(|p| *p > 0.0).map_or(0.0, |peak| -20.0 * peak.log10() as f32);
+    Some(gain.min(room.max(0.0)))
+}
+
 impl Track {
     pub fn is_episode(&self) -> bool {
         matches!(self.origin, Origin::Episode(_))
@@ -104,6 +116,8 @@ pub enum Origin {
     Episode(Episode),
     /// A song on a music server (Navidrome / Subsonic).
     Server(ServerSong),
+    /// A file in the listener's music folders (the track's id is its path).
+    File(FileSong),
 }
 
 /// What Deezer needs to stream a song.
@@ -132,5 +146,12 @@ pub struct Episode {
 pub struct ServerSong {
     /// File type (`mp3`, `flac`, `m4a`, ...), to pick a decoder or ask for a
     /// conversion.
+    pub suffix: String,
+}
+
+/// A file in the listener's music folders (the track's id is its full path).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileSong {
+    /// File type (`mp3`, `flac`, `m4a`, ...), to pick a decoder.
     pub suffix: String,
 }

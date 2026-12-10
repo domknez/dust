@@ -165,6 +165,12 @@ pub enum Action {
     LogInWithBrowser,
     OpenServerForm,
     ConnectServer(Server),
+    /// The "Music folders" dialog of local files.
+    OpenFoldersForm,
+    /// Play the music in these folders (switching to it).
+    SetFolders(Vec<std::path::PathBuf>),
+    /// Look through the music folders for changes.
+    RescanFolders,
     SwitchSource(Shared),
     /// Open the profile picker of a Deezer family plan.
     ChooseProfile,
@@ -338,6 +344,9 @@ impl App {
             Action::LogInWithBrowser => self.log_in_with_browser(),
             Action::OpenServerForm => self.open_server_form(),
             Action::ConnectServer(server) => self.connect_server(server),
+            Action::OpenFoldersForm => self.open_folders_form(),
+            Action::SetFolders(folders) => self.set_folders(ctx, folders),
+            Action::RescanFolders => self.rescan_local(),
             Action::SwitchSource(source) => self.switch_source(source),
             Action::ChooseProfile => self.choose_profile(),
             Action::PickProfile(id) => self.pick_profile(id),

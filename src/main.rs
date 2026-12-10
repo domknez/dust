@@ -14,6 +14,7 @@ mod credentials;
 mod deezer;
 mod http;
 mod icon;
+mod local;
 #[cfg(feature = "login-window")]
 mod login;
 mod media;

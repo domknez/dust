@@ -221,6 +221,15 @@ fn fetch(agent: &ureq::Agent, url: &str) -> Fetched {
     if url.is_empty() {
         return Fetched::Unreadable;
     }
+    // Local files' pictures: a picture file, or one inside a music file.
+    let local = if let Some(path) = url.strip_prefix(crate::local::FILE_ART) {
+        Some(std::fs::read(path).ok())
+    } else {
+        url.strip_prefix(crate::local::EMBEDDED_ART).map(|path| crate::local::embedded_picture(std::path::Path::new(path)))
+    };
+    if let Some(bytes) = local {
+        return bytes.as_deref().and_then(decode).map_or(Fetched::Unreadable, |img| Fetched::Image(shrink(img)));
+    }
     let bytes = match agent.get(url).call().and_then(|r| r.into_body().read_to_vec()) {
         Ok(bytes) => bytes,
         // Gone for good: no use asking again.
@@ -298,6 +307,39 @@ fn tint(pixels: &[Color32]) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// The longest side a cover is kept at: scans in music folders are often 3000 px
+/// and more, which would fill the cache with a few covers.
+const MAX_SIDE: usize = 1000;
+
+/// `img` at most [`MAX_SIDE`] across, each pixel the average of the block it
+/// stands for.
+fn shrink(img: ColorImage) -> ColorImage {
+    let [w, h] = img.size;
+    let factor = w.max(h).div_ceil(MAX_SIDE);
+    if factor <= 1 {
+        return img;
+    }
+    let (nw, nh) = (w / factor, h / factor);
+    let mut out = Vec::with_capacity(nw * nh);
+    for y in 0..nh {
+        for x in 0..nw {
+            let mut sum = [0u32; 4];
+            for dy in 0..factor {
+                let row = (y * factor + dy) * w + x * factor;
+                for px in &img.pixels[row..row + factor] {
+                    for (s, c) in sum.iter_mut().zip(px.to_array()) {
+                        *s += u32::from(c);
+                    }
+                }
+            }
+            let n = (factor * factor) as u32;
+            let [r, g, b, a] = sum.map(|s| (s / n) as u8);
+            out.push(Color32::from_rgba_premultiplied(r, g, b, a));
+        }
+    }
+    ColorImage::new([nw, nh], out)
+}
+
 /// An image from 1 (grey), 3 (RGB) or 4 (RGBA) bytes per pixel.
 fn image_from(pixels: &[u8], size: [usize; 2]) -> Option<ColorImage> {
     let area = size[0] * size[1];
@@ -315,6 +357,33 @@ fn image_from(pixels: &[u8], size: [usize; 2]) -> Option<ColorImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn big_covers_are_shrunk_and_local_ones_read_from_disk() {
+        let img = ColorImage::new([3000, 2000], vec![Color32::from_rgb(200, 10, 10); 6_000_000]);
+        let small = shrink(img);
+        assert_eq!(small.size, [1000, 666]);
+        assert_eq!(small.pixels[0], Color32::from_rgb(200, 10, 10));
+        let tiny = ColorImage::new([10, 10], vec![Color32::RED; 100]);
+        assert_eq!(shrink(tiny.clone()).size, tiny.size);
+
+        let dir = std::env::temp_dir().join(format!("dust-covers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 2, 1);
+            enc.set_color(png::ColorType::Rgb);
+            enc.write_header().unwrap().write_image_data(&[255, 0, 0, 0, 0, 255]).unwrap();
+        }
+        let path = dir.join("cover.png");
+        std::fs::write(&path, png_bytes).unwrap();
+        let agent = crate::http::agent(crate::http::USER_AGENT, Some(FETCH_TIMEOUT));
+        let Fetched::Image(img) = fetch(&agent, &format!("{}{}", crate::local::FILE_ART, path.display())) else { panic!("reads it") };
+        assert_eq!(img.size, [2, 1]);
+        assert!(matches!(fetch(&agent, &format!("{}{}", crate::local::EMBEDDED_ART, path.display())), Fetched::Unreadable));
+        assert!(matches!(fetch(&agent, &format!("{}/nowhere.png", crate::local::FILE_ART)), Fetched::Unreadable));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A cache that fetches nothing (no workers), with `slots`.
     fn cache(ctx: &egui::Context) -> Covers {

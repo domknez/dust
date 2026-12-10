@@ -52,6 +52,8 @@ pub enum Icon {
     Streaming,
     /// Two stacked drive bays: a music server (Navidrome as a source).
     Server,
+    /// A folder (local music files).
+    Folder,
     /// Back / forward.
     ChevronLeft,
     ChevronRight,
@@ -264,6 +266,13 @@ pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
                 painter.circle_filled(p(r, 0.26, (top + bottom) / 2.0), w * 0.05, color);
                 line(p(r, 0.46, (top + bottom) / 2.0), p(r, 0.74, (top + bottom) / 2.0));
             }
+        }
+        Icon::Folder => {
+            // A folder with its tab at the upper left.
+            let outline =
+                vec![p(r, 0.1, 0.24), p(r, 0.4, 0.24), p(r, 0.5, 0.34), p(r, 0.9, 0.34), p(r, 0.9, 0.82), p(r, 0.1, 0.82), p(r, 0.1, 0.24)];
+            painter.add(Shape::line(outline, Stroke::new(stroke.width, color)));
+            line(p(r, 0.1, 0.44), p(r, 0.9, 0.44));
         }
         Icon::Timer => {
             let c = p(r, 0.5, 0.56);

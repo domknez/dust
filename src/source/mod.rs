@@ -1,5 +1,5 @@
-//! Music sources: Deezer and Navidrome / Subsonic servers behind one trait, so the
-//! UI and the player work the same with any of them.
+//! Music sources: Deezer, Navidrome / Subsonic servers and local music folders
+//! behind one trait, so the UI and the player work the same with any of them.
 //!
 //! - [`Source`]: what a logged-in source does (browse, play, likes, playlists, ...)
 //! - [`SourceId`]: which kind of source, as the settings file, saved queues, the
@@ -38,7 +38,7 @@ pub struct SourceId {
 
 /// Every source dust knows, in the account menu's order; the first is the default.
 /// A new source adds its [`SourceId`] here (and its row to `ui::sources::MENU`).
-pub const KINDS: &[SourceId] = &[crate::deezer::ID, crate::subsonic::ID];
+pub const KINDS: &[SourceId] = &[crate::deezer::ID, crate::subsonic::ID, crate::local::ID];
 
 impl SourceId {
     /// The source a settings value names.
@@ -68,6 +68,8 @@ pub struct Features {
     pub releases: bool,
     /// Tracks and artists can be kept out of Flow and mixes ("Don't play this").
     pub ban: bool,
+    /// Plays are reported somewhere (the Settings switch for it applies).
+    pub listen_reports: bool,
 }
 
 impl Features {
@@ -82,8 +84,9 @@ impl Features {
         private_playlists: true,
         releases: true,
         ban: true,
+        listen_reports: true,
     };
-    /// Browsing and playing only.
+    /// Browsing and playing only (and reporting plays).
     pub const NONE: Features = Features {
         flow: false,
         explore: false,
@@ -94,6 +97,7 @@ impl Features {
         private_playlists: false,
         releases: false,
         ban: false,
+        listen_reports: true,
     };
 }
 
@@ -300,6 +304,8 @@ mod tests {
         assert_eq!((deezer.name, deezer.queue_file, deezer.login_key), ("Deezer", "queue.json", "arl"));
         let server = SourceId::from_key("navidrome").unwrap();
         assert_eq!((server.name, server.queue_file, server.login_key), ("Navidrome", "queue-navidrome.json", "server"));
+        let local = SourceId::from_key("local").unwrap();
+        assert_eq!((local.name, local.queue_file, local.login_key), ("Local files", "queue-local.json", "local"));
         assert_eq!(SourceId::from_key("spotify"), None);
         assert_eq!(KINDS[0], deezer, "the default");
     }

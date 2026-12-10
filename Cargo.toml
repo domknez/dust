@@ -41,6 +41,10 @@ qrcodegen = "1.8.0"
 global-hotkey = "0.11"
 # The menu bar (tray) icon; on Linux through StatusNotifierItem over D-Bus, no GTK.
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
+# Local files: tags, durations and embedded pictures of music files.
+lofty = "0.26"
+# Local files: the system's folder picker (on Linux through the desktop portal).
+rfd = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

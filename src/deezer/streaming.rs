@@ -32,7 +32,7 @@ impl Deezer {
                 let (url, song_id) = (episode.url.clone(), track.id.clone());
                 return Ok(StreamSource { url, format: Format::Podcast, song_id, duration: track.duration });
             }
-            Origin::Server(_) => return Err(Error::Other("not a Deezer track".into())),
+            Origin::Server(_) | Origin::File(_) => return Err(Error::Other("not a Deezer track".into())),
         };
         let with_id = |(url, format): (String, Format), song_id| StreamSource { url, format, song_id, duration: track.duration };
         // The play history keeps tracks without their token: straight to a fresh one.

@@ -3,8 +3,8 @@
 # dust
 
 **A free and open source, ultra-lightweight desktop music player written in Rust, for
-your streaming service and your own library — Deezer and Navidrome today — with
-AirPlay 2 streaming built in.**
+your streaming service and your own library — Deezer, Navidrome and the music folders on
+your computer — with AirPlay 2 streaming built in.**
 
 [![CI](https://github.com/domknez/dust/actions/workflows/ci.yml/badge.svg)](https://github.com/domknez/dust/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -18,7 +18,8 @@ AirPlay 2 streaming built in.**
 
 dust is free software: free to use, study, modify and share under the [MIT license](LICENSE).
 No ads, no telemetry, no account with us — bring a Deezer subscription, your own
-Navidrome (or other Subsonic) server, or both, and switch between them in one click.
+Navidrome (or other Subsonic) server, the music folders on your computer, or all three,
+and switch between them in one click.
 Inspired by [SpotLight](https://github.com/dddevid/SpotLight).
 
 A single native process, a binary measured in megabytes rather than hundreds of them,
@@ -33,21 +34,21 @@ the look — is shared. Pick the source from the account card at the bottom of t
 sidebar (*Music from*); each keeps its own queue, and dust starts with the one you used
 last. More sources can be added later without changing the rest of the app.
 
-| | Deezer | Navidrome / Subsonic |
-|---|---|---|
-| **You need** | Deezer Premium | your own [Navidrome](https://www.navidrome.org) (or Subsonic / OpenSubsonic) server |
-| **Home** | your recommendations, Flow by mood or genre, daily mixes, mixes inspired by tracks | *Radio* (endless, from the whole library or one genre), recently added / played, most played, favourites, mixes per artist |
-| **Discover** | *Explore* (genres, moods, decades, charts), *New releases*, *Discover* (radar playlists, up-and-coming artists), artist mixes, track mixes from any track | artist mixes |
-| **Library** | Loved tracks, playlists, albums, followed artists, podcasts | starred songs as *Loved tracks*, playlists, the whole library under *Albums* and *Artists* |
-| **Playlists** | create, add, remove, rename, delete | create, add, remove, rename, delete |
-| **Likes** | tracks, albums, artists | stars |
-| **Search** | tracks, artists, albums, playlists, podcasts; paste a Deezer link | tracks, artists, albums |
-| **Lyrics** | synced | synced or plain, from the server |
-| **Audio** | MP3 128 / 320 or FLAC (FLAC needs HiFi) | MP3, FLAC, AAC/ALAC, Ogg Vorbis, WAV as they are; other formats converted by the server |
-| **Listening reports** | history, Flow learning and Last.fm through Deezer | play counts and "now playing" on the server (and Last.fm / ListenBrainz if it scrobbles) |
+| | Deezer | Navidrome / Subsonic | Local files |
+|---|---|---|---|
+| **You need** | Deezer Premium | your own [Navidrome](https://www.navidrome.org) (or Subsonic / OpenSubsonic) server | folders of music files on your computer |
+| **Home** | your recommendations, Flow by mood or genre, daily mixes, mixes inspired by tracks | *Radio* (endless, from the whole library or one genre), recently added / played, most played, favourites, mixes per artist | *Radio* (the whole library or one genre), recently added, random albums |
+| **Discover** | *Explore* (genres, moods, decades, charts), *New releases*, *Discover* (radar playlists, up-and-coming artists), artist mixes, track mixes from any track | artist mixes | artist mixes |
+| **Library** | Loved tracks, playlists, albums, followed artists, podcasts | starred songs as *Loved tracks*, playlists, the whole library under *Albums* and *Artists* | liked songs as *Loved tracks*, `.m3u` playlists, the whole library under *Albums* and *Artists* |
+| **Playlists** | create, add, remove, rename, delete | create, add, remove, rename, delete | create, add, remove, rename, delete (as `.m3u8` files) |
+| **Likes** | tracks, albums, artists | stars | tracks, albums, artists (kept by dust) |
+| **Search** | tracks, artists, albums, playlists, podcasts; paste a Deezer link | tracks, artists, albums | tracks, artists, albums |
+| **Lyrics** | synced | synced or plain, from the server | synced or plain: `.lrc` files and lyrics tags |
+| **Audio** | MP3 128 / 320 or FLAC (FLAC needs HiFi) | MP3, FLAC, AAC/ALAC, Ogg Vorbis, WAV as they are; other formats converted by the server | MP3, FLAC, AAC/ALAC, Ogg Vorbis, WAV as they are |
+| **Listening reports** | history, Flow learning and Last.fm through Deezer | play counts and "now playing" on the server (and Last.fm / ListenBrainz if it scrobbles) | none (dust's own play history still keeps them) |
 
-You can use dust with only one of them: the login screen offers *Log in with Deezer*
-and *Connect a Navidrome server*.
+You can use dust with only one of them: the login screen offers *Log in with Deezer*,
+*Connect a Navidrome server* and *Play music folders on this computer*.
 
 ## Features
 
@@ -253,12 +254,38 @@ and *Connect a Navidrome server*.
   `dust-test-pw`), and `DUST_TEST_SUBSONIC="http://127.0.0.1:4533|dust|dust-test-pw" cargo
   test subsonic::live -- --ignored` runs the live checks against it
 
+**Local files**
+
+- **Add your folders:** account card → *Music from* → *Local files · Add music folders…*
+  (or the link on the login screen). *Add folder…* opens the system's folder picker; a
+  folder dragged onto the dialog works too. Add as many as you like (an external drive
+  included)
+- **Your tags make the library:** albums by album artist, artists (several per track
+  when the tag holds several, or names split by `;`), track and disc numbers, year,
+  genre, ReplayGain (for *Even out loudness*). Files without tags still play, named after
+  the file, with their folder as the album
+- **Covers:** `cover`, `folder`, `front` or `album` `.jpg`/`.png` next to the files, else
+  the picture inside the file
+- **Playlists are `.m3u` / `.m3u8` files** in your folders, so other players see the
+  same ones. Playlists made in dust are written to `Playlists/` in the first folder;
+  renaming changes the title inside the file
+- **Lyrics:** a `.lrc` file named like the song (synced), else the lyrics tag
+- **Likes are kept by dust** (`likes-local.json` next to its settings): your music files
+  are never written to
+- **Quick to start, quick to seek:** tags are read once and kept in
+  `library-local.json` next to the settings; each start (and *Look for changes* in
+  Settings → *Account*) reads only files added or changed since. Seeking jumps straight
+  to the spot in any format
+- MP3, FLAC, AAC/ALAC (M4A), Ogg Vorbis and WAV play; other files (Opus, WMA, ...) are
+  counted in Settings but not played yet
+
 ## Install
 
 Download the latest version for your platform from
 [Releases](https://github.com/domknez/dust/releases/latest): a DMG for macOS 11+ (Apple
 Silicon and Intel), a zip for Windows 10/11, and tarballs for Linux x86_64 and ARM64.
-You need Deezer Premium, a Navidrome / Subsonic server, or both.
+You need Deezer Premium, a Navidrome / Subsonic server, music files on your computer, or
+any mix of them.
 
 - **macOS:** drag dust to Applications. Releases aren't notarized by Apple yet, so the
   first launch is blocked: open dust once, then click **Open Anyway** under System
@@ -343,6 +370,10 @@ in Deezer's account settings revokes it.
 card → *Music from* → *Navidrome*. The address, user name and password are kept in the
 OS keychain; **Disconnect from Navidrome** in the account menu removes them.
 
+**Local files:** *Play music folders on this computer* on the login screen, or account
+card → *Music from* → *Local files*. The folders are kept with the other logins; **Remove
+local files** in the account menu forgets them (the files stay as they are).
+
 ## Settings
 
 Click your name at the bottom of the sidebar (or `⌘,`). Settings has a search box
@@ -353,7 +384,8 @@ a list of sections on the left:
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for
-  the source in use (on by default), and on Deezer *Not played*
+  the source in use (on by default), and on Deezer *Not played*. With local files: the
+  music folders, how many tracks they hold, *Change folders…* and *Look for changes*
 - **Sound:** crossfade, even loudness and the equalizer, with its curve
 - **Features & sidebar:** turn off the parts of dust you don't use: the **Crate** (with
   new releases going in it), the **play history** (no plays recorded; the history tab,
@@ -488,6 +520,9 @@ src/
 │                      stream cipher; source.rs makes it a Source
 ├── subsonic/          Navidrome / Subsonic client: token auth, catalogue, likes, playlists,
 │                      streams; source.rs makes it a Source
+├── local/             music folders: the scan and its cache (library.rs, tags with lofty),
+│                      albums, artists, search and radio (catalog.rs), .m3u playlists;
+│                      source.rs makes them a Source
 ├── media/             decoding any source's byte stream: container reader, decoder, seeks,
 │                      stall-proof network reads
 ├── player/            playback engine thread, queue (pure, tested), listen tracking (also what
@@ -503,6 +538,7 @@ src/
 │   ├── app.rs         UI state, lifecycle and panel layout
 │   ├── sources.rs     the logged-in sources: starting stored logins, switching, logging out,
 │                      the account menu's rows (MENU), the server form
+│   ├── local_files.rs the music folders dialog, their scan in Settings
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
 │   ├── plays.rs       the play history (history.jsonl, next to the settings file)

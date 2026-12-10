@@ -10,10 +10,10 @@ use std::sync::Arc;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as DecodeError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
-use symphonia::core::io::{MediaSourceStream, ReadOnlySource};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::io::{MediaSource, MediaSourceStream, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::units::TimeBase;
+use symphonia::core::units::{Time, TimeBase};
 
 /// A packet starting this close (s) before a seek's target is kept rather than
 /// dropped: less than a frame of audio early beats a gap.
@@ -31,6 +31,12 @@ pub struct Opened {
 /// Where a track's bytes come from; opened again for seeks.
 pub trait Opener: Send + Sync {
     fn open(&self, at: f64) -> Result<Opened, OpenError>;
+
+    /// The bytes as a source that can be jumped around in (a file on disk), so
+    /// seeks go straight to the spot; None where they can only be read in order.
+    fn seekable(&self) -> Option<Result<Box<dyn MediaSource>, OpenError>> {
+        None
+    }
 }
 
 /// What the decoder needs to know about a stream besides its bytes.
@@ -67,16 +73,36 @@ pub struct Stream {
     resampler: Option<Resampler<i16>>,
     /// Stereo samples waiting to be resampled, reused across packets.
     stereo: Vec<i16>,
+    /// The bytes can be jumped around in: seeks happen in place.
+    seekable: bool,
     eof: bool,
 }
 
 impl Stream {
     /// Open the bytes from `opener` at track time `at` (seconds).
     pub fn open(opener: Arc<dyn Opener>, info: StreamInfo, at: f64) -> Result<Stream, OpenError> {
+        if let Some(source) = opener.seekable() {
+            let mut stream = Stream::start(opener.clone(), info, source?, 0.0, 0.0, true)?;
+            if at > 0.0 {
+                stream.skip_to(at);
+            }
+            return Ok(stream);
+        }
+        let Opened { bytes, base, skip_until } = opener.open(at)?;
+        Stream::start(opener, info, Box::new(ReadOnlySource::new(bytes)), base, skip_until, false)
+    }
+
+    fn start(
+        opener: Arc<dyn Opener>,
+        info: StreamInfo,
+        source: Box<dyn MediaSource>,
+        base: f64,
+        skip_until: f64,
+        seekable: bool,
+    ) -> Result<Stream, OpenError> {
         // Anything that goes wrong after the bytes arrive is the file's: skip it.
         let bad = OpenError::Unavailable;
-        let Opened { bytes, base, skip_until } = opener.open(at)?;
-        let mss = MediaSourceStream::new(Box::new(ReadOnlySource::new(bytes)), Default::default());
+        let mss = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
         hint.with_extension(&info.extension);
         let reader = symphonia::default::get_probe().probe(&hint, mss, FormatOptions::default(), MetadataOptions::default()).map_err(
@@ -111,8 +137,25 @@ impl Stream {
             samples: Vec::new(),
             resampler,
             stereo: Vec::new(),
+            seekable,
             eof: false,
         })
+    }
+
+    /// Jump to `t` in seekable bytes; false if the container wouldn't.
+    fn seek_in_place(&mut self, t: f64) -> bool {
+        let Some(time) = Time::try_from_secs_f64(t.max(0.0)) else { return false };
+        match self.reader.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(self.audio_track) }) {
+            Ok(_) => {
+                self.decoder.reset();
+                self.eof = false;
+                true
+            }
+            Err(e) => {
+                log_warn!("seek to {t:.1} s: {e}");
+                false
+            }
+        }
     }
 
     fn decode_packet(&mut self, out: &mut Vec<i16>) -> Decoded {
@@ -208,12 +251,17 @@ impl Playback for Stream {
     }
 
     fn needs_reopen_for(&self, t: f64) -> bool {
-        // A file that can't be jumped into over HTTP (FLAC, MP4, ...): skip forward,
-        // or start over and skip.
-        self.info.jumps || t < self.written
+        // A file on disk seeks in place. One that can't be jumped into over HTTP
+        // (FLAC, MP4, ...): skip forward, or start over and skip.
+        !self.seekable && (self.info.jumps || t < self.written)
     }
 
     fn skip_to(&mut self, t: f64) {
+        // Seeking lands on a packet at or before `t`; the rest is skipped. Where it
+        // fails, only forward works: decode up to `t` (back means the start).
+        if self.seekable && !self.seek_in_place(t) && t < self.written {
+            self.seek_in_place(0.0);
+        }
         self.skip_until = t;
         self.written = t;
     }
@@ -364,6 +412,40 @@ mod tests {
         // A stream that can jump reopens for any seek.
         let (s, _) = stream(5.0, RATE, true, 0.0);
         assert!(s.needs_reopen_for(4.0));
+    }
+
+    /// A WAV file on "disk": jumped around in, never opened again.
+    struct WavFile(Vec<u8>, Mutex<usize>);
+
+    impl Opener for WavFile {
+        fn open(&self, _at: f64) -> Result<Opened, OpenError> {
+            panic!("a seekable file is never read in order");
+        }
+
+        fn seekable(&self) -> Option<Result<Box<dyn MediaSource>, OpenError>> {
+            *self.1.lock().unwrap() += 1;
+            Some(Ok(Box::new(Cursor::new(self.0.clone()))))
+        }
+    }
+
+    #[test]
+    fn files_on_disk_seek_in_place_both_ways() {
+        let opener = Arc::new(WavFile(wav(60.0, RATE), Mutex::new(0)));
+        let info = StreamInfo { song_id: TrackId::from(1), format: Format::File, extension: "wav".into(), any_rate: true, jumps: false };
+        let mut s = Stream::open(opener.clone(), info, 30.0).expect("opens");
+        assert_eq!(s.written(), 30.0);
+        let (_, first) = next_audio(&mut s).unwrap();
+        assert!((299..=300).contains(&first), "opened at 30 s: {first}");
+        for t in [55.0, 3.0, 41.5] {
+            assert!(!s.needs_reopen_for(t), "{t}: in place");
+            s.skip_to(t);
+            assert_eq!(s.written(), t);
+            let (ends_at, first) = next_audio(&mut s).unwrap();
+            let want = (t * 10.0) as i16;
+            assert!((want - 1..=want).contains(&first), "{t}: {first}");
+            assert!(ends_at > t - 0.05 && ends_at < t + 0.5, "{t}: {ends_at}");
+        }
+        assert_eq!(*opener.1.lock().unwrap(), 1, "opened once");
     }
 
     #[test]

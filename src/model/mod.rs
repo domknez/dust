@@ -33,6 +33,6 @@ pub use lyrics::{LyricLine, Lyrics};
 pub use playlist::Playlist;
 pub use quality::{Format, Quality};
 pub use release::{ReleaseGroup, ReleaseInfo, ReleaseKind, discography};
-pub use track::{ArtistRef, DeezerSong, Episode, Guest, Origin, REFERENCE_ABOVE_REPLAYGAIN, ServerSong, Track};
+pub use track::{ArtistRef, DeezerSong, Episode, FileSong, Guest, Origin, REFERENCE_ABOVE_REPLAYGAIN, ServerSong, Track, replay_gain_turn};
 
 pub type Result<T> = std::result::Result<T, Error>;

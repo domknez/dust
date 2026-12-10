@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Local files: play the music folders on your computer, without an account or a
+  server (account card → *Music from* → *Local files*, or the login screen). Albums and
+  artists from the files' tags, covers next to the files or inside them, `.m3u`
+  playlists (made and edited in dust as `.m3u8`), `.lrc` lyrics, likes, search and a
+  Radio of genres. Tags are read once and kept, so later starts only read what changed
+- Seeking in a local file jumps straight to the spot
+
 ## 0.48.0 (2026-12-10)
 
 - An icon in the menu bar (system tray), off until turned on (Settings → *General*):
