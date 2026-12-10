@@ -4,6 +4,7 @@
 
 - Settings → *About* shows dust's logo and version, updates, and links to the website,
   the source code, this version's release notes, issues and the license
+- *Support dust* in Settings → *About* and the README: a tip on Ko-fi, if you like
 
 ## 0.49.0 (2026-12-10)
 

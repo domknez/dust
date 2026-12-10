@@ -26,6 +26,8 @@ const CURVE_HEIGHT: f32 = 84.0;
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
 const WEBSITE: &str = "https://knez.dev";
+/// Where dust can be supported (a tip, never asked for).
+const SUPPORT: &str = "https://ko-fi.com/domknez";
 /// What dust is, under its name in About.
 const TAGLINE: &str = "A free and open source music player for Deezer, Navidrome and your own music files.";
 /// The equalizer's presets.
@@ -127,6 +129,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
     (Section::Sync, "Backups", "restore", Needs::Nothing),
     (Section::About, "Updates", "check version new", Needs::Nothing),
+    (Section::About, "Support dust", "ko-fi donate tip coffee", Needs::Nothing),
     (Section::About, "Website", "knez.dev homepage", Needs::Nothing),
     (Section::About, "Source code", "github repository open source", Needs::Nothing),
     (Section::About, "What's new", "release notes changelog version", Needs::Nothing),
@@ -632,6 +635,11 @@ impl App {
             if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
                 acts.push(Action::AutoUpdate(!auto));
             }
+        });
+        ui.add_space(14.0);
+        widgets::caption(ui, "SUPPORT");
+        card(ui, |ui| {
+            link_row(ui, Icon::Heart, "Support dust", "Ko-fi · a coffee keeps it going", SUPPORT);
         });
         ui.add_space(14.0);
         widgets::caption(ui, "LINKS");
