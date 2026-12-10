@@ -248,7 +248,7 @@ jobs:
             -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$arm')/" packaging/aur/PKGBUILD
           cat packaging/aur/PKGBUILD
       - if: steps.key.outputs.set == 'yes'
-        uses: KSXGitHub/github-actions-deploy-aur@v4
+        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
         with:
           pkgname: dust-player-bin
           pkgbuild: packaging/aur/PKGBUILD
