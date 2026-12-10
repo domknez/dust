@@ -1,9 +1,9 @@
 //! Music folders on this computer as a source: no account and no server. The
 //! files' tags make the albums and artists; `.m3u` files in the folders are the
-//! playlists; likes are kept next to dust's settings (the music files are never
+//! playlists; likes are kept in [`dust.db`](crate::db) (the music files are never
 //! written to, except playlists made in dust).
 //!
-//! - [`library`]: finding the files, their tags, the cache of them
+//! - [`library`]: finding the files, their tags, keeping them in the database
 //! - [`catalog`]: home, albums, artists, search and radio from the library
 //! - [`playlists`]: reading and writing `.m3u` / `.m3u8` files
 //! - [`source`]: the folders as a [`crate::source::Source`]
@@ -18,15 +18,16 @@ mod source;
 
 pub use source::ID;
 
+use crate::db::Db;
 use crate::model::{Art, Likeable, Likes, TrackId};
 use library::{Library, Progress};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-/// What dust keeps of local likes, next to the settings.
-const LIKES_FILE: &str = "likes-local.json";
+/// Local likes' file before the database, next to the settings.
+const OLD_LIKES_FILE: &str = "likes-local.json";
 
 /// The music folders, as kept with the other logins: a JSON list of paths.
 pub fn folders_to_json(folders: &[PathBuf]) -> String {
@@ -56,8 +57,8 @@ pub struct ScanStatus {
 
 struct Inner {
     folders: Vec<PathBuf>,
-    /// Where the cache and likes are kept; None in tests that keep nothing.
-    data: Option<PathBuf>,
+    /// Where the library and likes are kept; None in tests that keep nothing.
+    db: Option<Db>,
     library: RwLock<Arc<Library>>,
     /// The playlist files: the last scan's, and those made or deleted since.
     playlists: Mutex<Vec<PathBuf>>,
@@ -76,19 +77,17 @@ pub struct Local(Arc<Inner>);
 impl Local {
     /// The folders; in the background, what the cache knows of them, then a
     /// scan for changes.
-    pub fn open(folders: Vec<PathBuf>) -> Local {
-        // Tests keep nothing in the listener's own settings folder.
-        let data = if cfg!(test) { None } else { crate::settings::dir() };
-        let local = Local::with_data(folders, data);
+    pub fn open(folders: Vec<PathBuf>, db: Db) -> Local {
+        let local = Local::with_db(folders, Some(db));
         local.rescan();
         local
     }
 
-    fn with_data(folders: Vec<PathBuf>, data: Option<PathBuf>) -> Local {
-        let likes = data.as_ref().map(|d| load_likes(&d.join(LIKES_FILE))).unwrap_or_default();
+    fn with_db(folders: Vec<PathBuf>, db: Option<Db>) -> Local {
+        let likes = db.as_ref().map(load_likes).unwrap_or_default();
         Local(Arc::new(Inner {
             folders,
-            data,
+            db,
             library: RwLock::new(Arc::new(Library::default())),
             playlists: Mutex::new(Vec::new()),
             likes: Mutex::new(likes),
@@ -102,7 +101,7 @@ impl Local {
     /// For tests: a library already read, nothing kept on disk.
     #[cfg(test)]
     pub fn of(library: Library, folders: Vec<PathBuf>) -> Local {
-        let local = Local::with_data(folders, None);
+        let local = Local::with_db(folders, None);
         *local.playlists() = library.playlists.clone();
         *local.0.library.write().unwrap() = Arc::new(library);
         local
@@ -135,7 +134,8 @@ impl Local {
                 }
             }
             let ended = Ended(&me.0.scanning);
-            if !me.0.cache_read.swap(true, Ordering::AcqRel) {
+            let first = !me.0.cache_read.swap(true, Ordering::AcqRel);
+            if first {
                 me.read_cache();
             }
             let started = std::time::Instant::now();
@@ -153,8 +153,13 @@ impl Local {
                 started.elapsed().as_secs_f64()
             );
             let songs_changed = library.songs != known.songs;
-            if songs_changed && let Some(data) = &me.0.data {
-                library::save_cache(&data.join(library::CACHE_FILE), &library.songs);
+            // Against what the database has (not what was shown): songs of
+            // folders no longer used go, and a save that failed before is made good.
+            if (songs_changed || first)
+                && let Some(db) = &me.0.db
+                && let Err(e) = library::save_songs(db, &library::load_songs(db), &library.songs)
+            {
+                log_warn!("local files: could not keep the library: {e}");
             }
             // Playlists made in dust while the scan ran stay; deleted ones stay gone.
             let playlists_changed = {
@@ -179,8 +184,8 @@ impl Local {
 
     /// What the cache knows of these folders, in place of the empty library.
     fn read_cache(&self) {
-        let Some(data) = &self.0.data else { return };
-        let cached: Vec<_> = library::load_cache(&data.join(library::CACHE_FILE))
+        let Some(db) = &self.0.db else { return };
+        let cached: Vec<_> = library::load_songs(db)
             .into_iter()
             // Only what's in these folders (they may have changed since).
             .filter(|s| self.0.folders.iter().any(|f| s.path.starts_with(f)))
@@ -219,13 +224,20 @@ impl Local {
         self.0.likes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn set_liked(&self, what: &Likeable, liked: bool) -> std::io::Result<()> {
-        let mut likes = self.likes();
-        likes.set(what, liked);
-        match &self.0.data {
-            Some(data) => save_likes(&data.join(LIKES_FILE), &likes),
-            None => Ok(()),
+    fn set_liked(&self, what: &Likeable, liked: bool) -> rusqlite::Result<()> {
+        if let Some(db) = &self.0.db {
+            let (kind, id) = like_key(what);
+            db.with(|conn| {
+                let sql = if liked {
+                    "INSERT OR IGNORE INTO local_likes (kind, id) VALUES (?1, ?2)"
+                } else {
+                    "DELETE FROM local_likes WHERE kind = ?1 AND id = ?2"
+                };
+                conn.execute(sql, [kind, id])
+            })?;
         }
+        self.likes().set(what, liked);
+        Ok(())
     }
 }
 
@@ -311,32 +323,94 @@ fn file_url(path: &Path) -> String {
     url
 }
 
-fn load_likes(path: &Path) -> Likes {
-    let Some(v) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
-        return Likes::default();
-    };
-    let strings = |k: &str| -> Vec<String> {
-        v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
-    };
-    Likes {
-        tracks: strings("tracks").into_iter().map(TrackId::new).collect(),
-        albums: strings("albums").into_iter().collect(),
-        artists: strings("artists").into_iter().collect(),
+/// How a like is kept: its kind and id.
+fn like_key(what: &Likeable) -> (&'static str, &str) {
+    match what {
+        Likeable::Track(id) => ("track", id.as_str()),
+        Likeable::Album(id) => ("album", id),
+        Likeable::Artist(id) => ("artist", id),
     }
 }
 
-fn save_likes(path: &Path, likes: &Likes) -> std::io::Result<()> {
-    fn sorted<'a>(set: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-        let mut set: Vec<&str> = set.collect();
-        set.sort_unstable();
-        set
-    }
-    let v = json!({
-        "tracks": sorted(likes.tracks.iter().map(TrackId::as_str)),
-        "albums": sorted(likes.albums.iter().map(String::as_str)),
-        "artists": sorted(likes.artists.iter().map(String::as_str)),
+fn load_likes(db: &Db) -> Likes {
+    let read = db.with(|conn| -> rusqlite::Result<Vec<(String, String)>> {
+        let mut statement = conn.prepare("SELECT kind, id FROM local_likes")?;
+        statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     });
-    crate::atomic_file::write(path, v.to_string())
+    let mut likes = Likes::default();
+    for (kind, id) in read.unwrap_or_else(|e| {
+        log_warn!("could not read the local likes: {e}");
+        Vec::new()
+    }) {
+        match kind.as_str() {
+            "track" => {
+                likes.tracks.insert(TrackId::new(id));
+            }
+            "album" => {
+                likes.albums.insert(id);
+            }
+            "artist" => {
+                likes.artists.insert(id);
+            }
+            _ => {}
+        }
+    }
+    likes
+}
+
+/// The library cache and likes kept in files before the database: moved into
+/// it. The likes' file is put aside; the cache, which a scan makes again, deleted.
+pub fn import_old(db: &Db, dir: &Path) {
+    if !db.kept() {
+        return;
+    }
+    let cache = dir.join(library::OLD_CACHE_FILE);
+    if cache.is_file() {
+        let songs = library::load_old_cache(&cache);
+        match library::save_songs(db, &[], &songs) {
+            Ok(()) => {
+                log_info!("local files: {} songs moved into the database", songs.len());
+                if let Err(e) = std::fs::remove_file(&cache) {
+                    log_warn!("could not remove {}: {e}", cache.display());
+                }
+            }
+            Err(e) => log_warn!("could not move the local library into the database: {e}"),
+        }
+    }
+    let likes = dir.join(OLD_LIKES_FILE);
+    if likes.is_file() {
+        let old = match std::fs::read_to_string(&likes).map(|t| serde_json::from_str::<Value>(&t)) {
+            Ok(Ok(old)) => old,
+            Ok(Err(e)) => {
+                log_warn!("{} isn't readable ({e}); left as it is", likes.display());
+                return;
+            }
+            Err(e) => {
+                log_warn!("could not read {}: {e}", likes.display());
+                return;
+            }
+        };
+        let ids = |k: &str| -> Vec<String> {
+            old[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+        };
+        let all: Vec<(&str, String)> = [("track", "tracks"), ("album", "albums"), ("artist", "artists")]
+            .into_iter()
+            .flat_map(|(kind, k)| ids(k).into_iter().map(move |id| (kind, id)))
+            .collect();
+        let saved = db.with(|conn| {
+            let tx = conn.transaction()?;
+            for (kind, id) in &all {
+                tx.execute("INSERT OR IGNORE INTO local_likes (kind, id) VALUES (?1, ?2)", [kind, &id.as_str()])?;
+            }
+            tx.commit()
+        });
+        match saved {
+            Ok(()) => {
+                crate::db::move_aside(dir, OLD_LIKES_FILE);
+            }
+            Err(e) => log_warn!("could not move the local likes into the database: {e}"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -349,14 +423,16 @@ mod tests {
         assert_eq!(folders_from_json(&folders_to_json(&folders)), Some(folders));
         assert_eq!(folders_from_json("not json"), None);
 
-        let dir = std::env::temp_dir().join(format!("dust-local-likes-{}", std::process::id()));
-        let local = Local::with_data(vec![PathBuf::from("/Music")], Some(dir.clone()));
+        let db = Db::memory();
+        let local = Local::with_db(vec![PathBuf::from("/Music")], Some(db.clone()));
         local.set_liked(&Likeable::Track(TrackId::new("/Music/a.flac")), true).unwrap();
         local.set_liked(&Likeable::Album("b\u{1f}x".into()), true).unwrap();
-        let again = Local::with_data(vec![PathBuf::from("/Music")], Some(dir.clone()));
+        local.set_liked(&Likeable::Artist("c".into()), true).unwrap();
+        local.set_liked(&Likeable::Artist("c".into()), false).unwrap();
+        let again = Local::with_db(vec![PathBuf::from("/Music")], Some(db));
         assert!(again.likes().contains(&Likeable::Track(TrackId::new("/Music/a.flac"))));
         assert!(again.likes().contains(&Likeable::Album("b\u{1f}x".into())));
-        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!again.likes().contains(&Likeable::Artist("c".into())), "unliked");
     }
 
     #[test]
@@ -386,7 +462,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dust-local-open-{}", std::process::id()));
         let music = dir.join("music");
         library::testing::wav(&music.join("a.wav"), &[]);
-        let local = Local::with_data(vec![music.clone()], Some(dir.clone()));
+        let db = Db::memory();
+        let local = Local::with_db(vec![music.clone()], Some(db.clone()));
         assert_eq!(local.scan_status().songs, 0);
         local.rescan();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -397,9 +474,46 @@ mod tests {
         let status = local.scan_status();
         assert_eq!((status.scanning, status.songs, status.found, status.done), (false, 1, 1, 1));
         // The next start has it from the cache before its scan.
-        let next = Local::with_data(vec![music], Some(dir.clone()));
+        let next = Local::with_db(vec![music.clone()], Some(db.clone()));
         next.read_cache();
         assert_eq!((next.library().songs.len(), next.scan_status().generation), (1, 1));
+        // Another folder in its place: the first scan drops the old folder's songs.
+        let other = dir.join("other");
+        library::testing::wav(&other.join("b.wav"), &[]);
+        let moved = Local::with_db(vec![other], Some(db.clone()));
+        moved.rescan();
+        while moved.scan_status().generation == 0 || moved.scan_status().scanning {
+            assert!(std::time::Instant::now() < deadline, "scan finishes");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let kept: Vec<PathBuf> = library::load_songs(&db).into_iter().map(|s| s.path).collect();
+        assert_eq!(kept, vec![dir.join("other").join("b.wav")]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_old_cache_and_likes_move_into_the_database() {
+        let dir = std::env::temp_dir().join(format!("dust-local-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = library::testing::song("/Music/a.flac", "A", "Artist", "Album", 1);
+        let cache = serde_json::json!({ "version": 1, "songs": [{
+            "path": "/Music/a.flac", "modified": 1, "size": 1, "title": "A", "artists": ["Artist"],
+            "album_artist": "Artist", "album": "Album", "folder_album": false, "track": 1, "disc": 1,
+            "year": 2000, "genre": "Rock", "duration": 200, "gain": null, "compilation": false, "cover": null }] });
+        std::fs::write(dir.join(library::OLD_CACHE_FILE), cache.to_string()).unwrap();
+        std::fs::write(dir.join(OLD_LIKES_FILE), r#"{"tracks":["/Music/a.flac"],"albums":["x"],"artists":[]}"#).unwrap();
+        import_old(&Db::memory(), &dir);
+        assert!(dir.join(OLD_LIKES_FILE).exists(), "nothing moved into a database that won't be kept");
+        let db = Db::open(&dir);
+        import_old(&db, &dir);
+        assert_eq!(library::load_songs(&db), vec![song]);
+        let likes = load_likes(&db);
+        assert!(likes.contains(&Likeable::Track(TrackId::new("/Music/a.flac"))) && likes.contains(&Likeable::Album("x".into())));
+        assert!(!dir.join(library::OLD_CACHE_FILE).exists(), "the cache is gone");
+        assert!(dir.join(crate::db::BEFORE_DIR).join(OLD_LIKES_FILE).exists(), "the likes put aside");
+        // Closed first: Windows doesn't remove an open file.
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

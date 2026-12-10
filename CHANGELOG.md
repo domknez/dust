@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The play history, the local files' library and their likes are kept in a database
+  (`dust.db`, next to the settings). The history now keeps every play, not the last
+  15 000, and a rescan of local files writes only what changed. The old files are
+  moved in on the first start (the history and likes files are kept in
+  `before-database/`). The database is copied once a day to `backups/dust.db`, and a
+  damaged one is replaced with that copy
+
 ## 0.49.0 (2026-12-10)
 
 - Local files: play the music folders on your computer, without an account or a

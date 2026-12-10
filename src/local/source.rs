@@ -194,7 +194,7 @@ impl Source for Local {
     }
 
     fn set_liked(&self, what: &Likeable, liked: bool) -> Result<()> {
-        Local::set_liked(self, what, liked).map_err(io)
+        Local::set_liked(self, what, liked).map_err(|e| Error::Other(e.to_string()))
     }
 
     fn open(&self, track: &Track, _quality: Quality, at: f64) -> std::result::Result<Box<dyn Playback>, OpenError> {

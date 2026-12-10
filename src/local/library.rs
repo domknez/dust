@@ -1,14 +1,16 @@
 //! The music in the listener's folders: finding the files, reading their tags,
 //! and the albums and artists they make. Tags are read once and kept in
-//! `library-local.json` next to the settings; a rescan reads again only the files
-//! that changed.
+//! [`dust.db`](crate::db); a rescan reads again only the files that changed, and
+//! writes only those.
 
+use crate::db::Db;
 use crate::model::replay_gain_turn;
 use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
-use serde_json::{Value, json};
+use rusqlite::{Connection, Row, params};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,9 +18,11 @@ use std::time::UNIX_EPOCH;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// The cache's file, next to the settings.
-pub const CACHE_FILE: &str = "library-local.json";
+/// The cache's file before the database, next to the settings.
+pub const OLD_CACHE_FILE: &str = "library-local.json";
 const CACHE_VERSION: u64 = 1;
+/// Songs written to the database per transaction, so others wait little.
+const WRITE_BATCH: usize = 2_000;
 
 /// File types dust plays, and the decoder hint for each.
 pub fn playable(ext: &str) -> Option<&'static str> {
@@ -86,27 +90,6 @@ impl Song {
         } else {
             album_id(&self.album_artist, &self.album)
         }
-    }
-
-    fn to_json(&self) -> Value {
-        json!({
-            "path": self.path.to_string_lossy(),
-            "modified": self.modified,
-            "size": self.size,
-            "title": self.title,
-            "artists": self.artists,
-            "album_artist": self.album_artist,
-            "album": self.album,
-            "folder_album": self.folder_album,
-            "track": self.track,
-            "disc": self.disc,
-            "year": self.year,
-            "genre": self.genre,
-            "duration": self.duration,
-            "gain": self.gain,
-            "compilation": self.compilation,
-            "cover": self.cover.as_ref().map(|c| c.to_string_lossy()),
-        })
     }
 
     fn from_json(v: &Value) -> Option<Song> {
@@ -559,7 +542,8 @@ pub fn lyrics_tag(path: &Path) -> Option<String> {
 
 // ------------------------------------------------------------------ the cache
 
-pub fn load_cache(path: &Path) -> Vec<Song> {
+/// The songs in the cache file kept before the database.
+pub fn load_old_cache(path: &Path) -> Vec<Song> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     let Ok(v) = serde_json::from_str::<Value>(&text) else {
         log_warn!("ignoring an unreadable {}", path.display());
@@ -571,11 +555,96 @@ pub fn load_cache(path: &Path) -> Vec<Song> {
     v["songs"].as_array().map(|s| s.iter().filter_map(Song::from_json).collect()).unwrap_or_default()
 }
 
-pub fn save_cache(path: &Path, songs: &[Song]) {
-    let v = json!({ "version": CACHE_VERSION, "songs": songs.iter().map(Song::to_json).collect::<Vec<_>>() });
-    if let Err(e) = crate::atomic_file::write(path, v.to_string()) {
-        log_warn!("could not save {}: {e}", path.display());
+const SONG_COLUMNS: &str =
+    "path, modified, size, title, artists, album_artist, album, folder_album, track, disc, year, genre, duration, gain, compilation, cover";
+
+impl Song {
+    fn upsert(&self, conn: &Connection) -> rusqlite::Result<usize> {
+        conn.prepare_cached(&format!(
+            "INSERT OR REPLACE INTO local_songs ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+        ))?
+        .execute(params![
+            self.path.to_string_lossy(),
+            self.modified as i64,
+            self.size as i64,
+            self.title,
+            Value::from(self.artists.clone()).to_string(),
+            self.album_artist,
+            self.album,
+            self.folder_album,
+            self.track,
+            self.disc,
+            self.year,
+            self.genre,
+            self.duration,
+            self.gain,
+            self.compilation,
+            self.cover.as_ref().map(|c| c.to_string_lossy()),
+        ])
     }
+
+    fn from_row(row: &Row) -> rusqlite::Result<Song> {
+        let artists: String = row.get(4)?;
+        let artists: Vec<String> = serde_json::from_str(&artists).unwrap_or_default();
+        Ok(Song {
+            path: PathBuf::from(row.get::<_, String>(0)?),
+            modified: row.get::<_, i64>(1)?.max(0) as u64,
+            size: row.get::<_, i64>(2)?.max(0) as u64,
+            title: row.get(3)?,
+            artists: if artists.is_empty() { vec![UNKNOWN_ARTIST.into()] } else { artists },
+            album_artist: row.get(5)?,
+            album: row.get(6)?,
+            folder_album: row.get(7)?,
+            track: row.get(8)?,
+            disc: row.get(9)?,
+            year: row.get(10)?,
+            genre: row.get(11)?,
+            duration: row.get(12)?,
+            gain: row.get(13)?,
+            compilation: row.get(14)?,
+            cover: row.get::<_, Option<String>>(15)?.map(PathBuf::from),
+        })
+    }
+}
+
+/// Every song the database knows, by path.
+pub fn load_songs(db: &Db) -> Vec<Song> {
+    let read = db.with(|conn| -> rusqlite::Result<Vec<Song>> {
+        let mut statement = conn.prepare(&format!("SELECT {SONG_COLUMNS} FROM local_songs ORDER BY path"))?;
+        statement.query_map([], Song::from_row)?.collect()
+    });
+    read.unwrap_or_else(|e| {
+        log_warn!("could not read the local library: {e}");
+        Vec::new()
+    })
+}
+
+/// Make the database's songs `songs`, where they were `known`: only the songs
+/// new or changed are written, and those gone deleted.
+pub fn save_songs(db: &Db, known: &[Song], songs: &[Song]) -> rusqlite::Result<()> {
+    let before: HashMap<&Path, &Song> = known.iter().map(|s| (s.path.as_path(), s)).collect();
+    let now: HashMap<&Path, &Song> = songs.iter().map(|s| (s.path.as_path(), s)).collect();
+    let gone: Vec<&Path> = before.keys().filter(|p| !now.contains_key(*p)).copied().collect();
+    let changed: Vec<&Song> = songs.iter().filter(|s| before.get(s.path.as_path()) != Some(s)).collect();
+    for batch in gone.chunks(WRITE_BATCH) {
+        db.with(|conn| {
+            let tx = conn.transaction()?;
+            for path in batch {
+                tx.prepare_cached("DELETE FROM local_songs WHERE path = ?1")?.execute([path.to_string_lossy()])?;
+            }
+            tx.commit()
+        })?;
+    }
+    for batch in changed.chunks(WRITE_BATCH) {
+        db.with(|conn| {
+            let tx = conn.transaction()?;
+            for song in batch {
+                song.upsert(&tx)?;
+            }
+            tx.commit()
+        })?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -709,9 +778,10 @@ mod tests {
         let titles: Vec<&str> = second.songs.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, vec!["From the cache", "C"], "b is gone, c is new");
 
-        let cache = dir.join(CACHE_FILE);
-        save_cache(&cache, &second.songs);
-        assert_eq!(load_cache(&cache), second.songs);
+        let db = Db::memory();
+        save_songs(&db, &[], &first.songs).unwrap();
+        save_songs(&db, &first.songs, &second.songs).unwrap();
+        assert_eq!(load_songs(&db), second.songs, "kept as read");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
