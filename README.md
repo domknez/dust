@@ -170,6 +170,10 @@ and *Connect a Navidrome server*.
   Linux MPRIS)
 - **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail
   when you hover its taskbar icon
+- **Global shortcuts** (off until turned on in Settings → *General*): play/pause, next,
+  previous, love and don't play this from any app, with dust in the background:
+  `⌃⌥⌘` with P, N, B, L, D on macOS; Ctrl+Alt+Shift with Space, Right, Left, Up, Down
+  on Windows and Linux (X11; Wayland doesn't let apps set them)
 - **Track notifications** (macOS and Linux, off by default): Settings → General →
   *Notify on track change* shows each new track's title, artist and album while dust is
   in the background

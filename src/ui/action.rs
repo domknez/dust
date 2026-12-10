@@ -136,6 +136,8 @@ pub enum Action {
     Remote(bool),
     /// Lock out the phones let in so far: they scan the QR code again.
     NewRemoteKey,
+    /// Global shortcuts on or off.
+    GlobalKeys(bool),
     /// Party mode on or off: guests add songs from their phones.
     Party(bool),
     /// Lock out the guests let in so far: they need the new party code.
@@ -317,6 +319,7 @@ impl App {
             Action::Remote(on) => self.set_remote(ctx, on),
             Action::NewRemoteKey => self.new_remote_key(),
             Action::Party(on) => self.set_party(on),
+            Action::GlobalKeys(on) => self.set_global_keys(ctx, on),
             Action::NewPartyKey => self.new_party_key(),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
             Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),
