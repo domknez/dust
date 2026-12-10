@@ -111,6 +111,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
     (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
     (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
+    (Section::General, "Icon in the menu bar", "tray system tray status icon menu bar mini controls", Needs::Nothing),
     (Section::General, "Global shortcuts", "hotkeys keyboard background media keys system wide", Needs::Nothing),
     (Section::Devices, "Party mode", "guests party queue add songs friends", Needs::Nothing),
     (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
@@ -296,7 +297,24 @@ impl App {
                 acts.push(Action::ToggleNotifyTracks);
             }
         }
+        self.tray_settings(ui, acts);
         self.global_keys_settings(ui, acts);
+    }
+
+    /// The menu bar (tray) icon: on or off.
+    fn tray_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        ui.add_space(14.0);
+        let (caption, title) =
+            if cfg!(target_os = "macos") { ("MENU BAR", "Icon in the menu bar") } else { ("SYSTEM TRAY", "Icon in the system tray") };
+        widgets::caption(ui, caption);
+        let on = self.prefs.tray;
+        let sub = Some("What's playing, play, skip and love from its menu, and dust a click away");
+        if widgets::switch_row(ui, title, sub, on, true).clicked() {
+            acts.push(Action::Tray(!on));
+        }
+        if let Some(error) = &self.tray_error {
+            note(ui, &format!("It couldn't be shown: {error}."));
+        }
     }
 
     /// Global shortcuts: on or off, and while on, the keys.

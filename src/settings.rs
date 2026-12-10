@@ -83,6 +83,8 @@ pub struct Prefs {
     /// Global shortcuts: play/pause, next, previous, love and don't play this
     /// from any app.
     pub global_keys: bool,
+    /// An icon in the menu bar (system tray) with a menu to control playback.
+    pub tray: bool,
     /// Party mode: guests add songs from a page of their own (needs the remote).
     pub party: bool,
     /// What a guest needs to get in (the party code); made when party mode is first
@@ -146,6 +148,7 @@ impl Prefs {
             remote_port: get("remote_port").and_then(|v| v.parse().ok()).filter(|&p| p >= 1024).unwrap_or(REMOTE_PORT),
             party: get("party") == Some("true"),
             global_keys: get("global_shortcuts") == Some("true"),
+            tray: get("tray") == Some("true"),
             party_key: get("party_key").unwrap_or_default().to_string(),
             hidden_pages: get("hidden_pages")
                 .map(|k| k.split(',').filter(|k| !k.is_empty()).map(str::to_string).collect())
@@ -184,7 +187,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 33] {
+    fn values(&self) -> [(&'static str, String); 34] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -215,6 +218,7 @@ impl Prefs {
             ("remote_port", self.remote_port.to_string()),
             ("party", flag(self.party)),
             ("global_shortcuts", flag(self.global_keys)),
+            ("tray", flag(self.tray)),
             ("party_key", self.party_key.clone()),
             ("hidden_pages", self.hidden_pages.join(",")),
             ("recent_playlists", self.recent_playlists.iter().map(PlaylistId::as_str).collect::<Vec<_>>().join(",")),
@@ -270,7 +274,7 @@ mod tests {
                          notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
-                         sync_folder=/Users/me/Dropbox\ntheme=dark\nvolume=0.250\n";
+                         sync_folder=/Users/me/Dropbox\ntheme=dark\ntray=true\nvolume=0.250\n";
 
     #[test]
     fn reads_a_saved_file() {
@@ -290,7 +294,7 @@ mod tests {
         assert_eq!((p.sync_folder.as_deref(), p.device.as_str()), (Some(Path::new("/Users/me/Dropbox")), "Air-3f2a"));
         assert_eq!((p.remote_on, p.remote_key.as_str(), p.remote_port), (true, "5f0c9e2a7b114d3e8a6f0b9c2d4e6f81", 47801));
         assert_eq!((p.party, p.party_key.as_str()), (true, "9a1b"));
-        assert!(p.global_keys);
+        assert!(p.global_keys && p.tray);
     }
 
     #[test]
@@ -324,6 +328,7 @@ mod tests {
         assert!(!p.remote_on && p.remote_key.is_empty() && p.remote_port == REMOTE_PORT, "no remote until asked for");
         assert!(!p.party && p.party_key.is_empty(), "no party either");
         assert!(!p.global_keys, "no global shortcuts until asked for");
+        assert!(!p.tray, "no icon in the menu bar either");
         assert!(
             p.crate_on && p.history_on && p.lyrics && p.airplay && p.genres && p.hidden_pages.is_empty(),
             "every part of dust is on at first"

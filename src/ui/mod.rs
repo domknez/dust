@@ -60,6 +60,7 @@ mod sync;
 mod taskbar;
 mod titlebar;
 mod toasts;
+mod tray;
 mod updates;
 mod views;
 mod widgets;

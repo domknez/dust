@@ -39,6 +39,8 @@ unicode-normalization = "0.1.26"
 qrcodegen = "1.8.0"
 # Shortcuts that work from any app (macOS, Windows, Linux on X11).
 global-hotkey = "0.11"
+# The menu bar (tray) icon; on Linux through StatusNotifierItem over D-Bus, no GTK.
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
