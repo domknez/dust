@@ -138,6 +138,8 @@ pub enum Action {
     NewRemoteKey,
     /// Global shortcuts on or off.
     GlobalKeys(bool),
+    /// The menu bar (tray) icon on or off.
+    Tray(bool),
     /// Party mode on or off: guests add songs from their phones.
     Party(bool),
     /// Lock out the guests let in so far: they need the new party code.
@@ -320,6 +322,7 @@ impl App {
             Action::NewRemoteKey => self.new_remote_key(),
             Action::Party(on) => self.set_party(on),
             Action::GlobalKeys(on) => self.set_global_keys(ctx, on),
+            Action::Tray(on) => self.set_tray(ctx, on),
             Action::NewPartyKey => self.new_party_key(),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
             Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),

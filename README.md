@@ -170,6 +170,10 @@ and *Connect a Navidrome server*.
   Linux MPRIS)
 - **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail
   when you hover its taskbar icon
+- **Menu bar / tray icon** (off until turned on in Settings → *General*): the logo's
+  dust particles in the macOS menu bar or the Windows / Linux system tray, with a menu
+  of what's playing, play/pause, next, previous, love, and showing or quitting dust
+  (Linux through StatusNotifierItem; on GNOME it needs the AppIndicator extension)
 - **Global shortcuts** (off until turned on in Settings → *General*): play/pause, next,
   previous, love and don't play this from any app, with dust in the background:
   `⌃⌥⌘` with P, N, B, L, D on macOS; Ctrl+Alt+Shift with Space, Right, Left, Up, Down

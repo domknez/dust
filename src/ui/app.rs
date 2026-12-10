@@ -17,6 +17,7 @@ use super::style::{self, Appearance, colors, metrics};
 use super::sync::{Log, SyncDir, SyncState};
 use super::taskbar::Taskbar;
 use super::toasts::Toasts;
+use super::tray::Tray;
 use super::updates::Updates;
 use crate::credentials;
 use crate::deezer::{self, Deezer};
@@ -191,6 +192,9 @@ pub struct App {
     /// Global shortcuts while they're on, or why they couldn't be.
     pub(super) global_keys: Option<GlobalKeys>,
     pub(super) global_keys_error: Option<String>,
+    /// The menu bar (tray) icon while it's on, or why it couldn't be.
+    pub(super) tray: Option<Tray>,
+    pub(super) tray_error: Option<String>,
     /// The track last told in a notification.
     track_notices: super::notify::TrackNotices,
     pub(super) updates: Updates,
@@ -227,6 +231,7 @@ impl App {
         app.now_playing = NowPlaying::start(cc, app.player.clone());
         app.taskbar = Taskbar::start(cc, app.player.clone());
         app.apply_global_keys(ctx);
+        app.apply_tray(ctx);
         super::notify::probe();
         if app.prefs.notify_tracks {
             let ctx = cc.egui_ctx.clone();
@@ -297,6 +302,8 @@ impl App {
             taskbar: None,
             global_keys: None,
             global_keys_error: None,
+            tray: None,
+            tray_error: None,
             track_notices: Default::default(),
             toasts: Toasts::default(),
             queued_flash: None,
@@ -778,6 +785,7 @@ impl App {
         self.updates.poll(ctx);
         if self.client.is_none() {
             self.global_keys_tick(ctx, None);
+            self.tray_tick(ctx, None);
             return;
         }
         self.record_plays();
@@ -800,6 +808,7 @@ impl App {
         self.notify_new_track(ctx, &st);
         self.remote_tick(ctx, &st);
         self.global_keys_tick(ctx, Some(&st));
+        self.tray_tick(ctx, Some(&st));
         // Also in the mini player, so an error doesn't show late, once back.
         self.toasts.player_error(ctx, st.error.as_deref());
         self.status = Some(st);
