@@ -54,6 +54,12 @@ pub enum Icon {
     Server,
     /// A folder (local music files).
     Folder,
+    /// The world: a website.
+    Globe,
+    /// `</>`: source code.
+    Code,
+    /// A page of text: a licence.
+    Document,
     /// Back / forward.
     ChevronLeft,
     ChevronRight,
@@ -273,6 +279,33 @@ pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
                 vec![p(r, 0.1, 0.24), p(r, 0.4, 0.24), p(r, 0.5, 0.34), p(r, 0.9, 0.34), p(r, 0.9, 0.82), p(r, 0.1, 0.82), p(r, 0.1, 0.24)];
             painter.add(Shape::line(outline, Stroke::new(stroke.width, color)));
             line(p(r, 0.1, 0.44), p(r, 0.9, 0.44));
+        }
+        Icon::Globe => {
+            let c = p(r, 0.5, 0.5);
+            painter.circle_stroke(c, w * 0.36, stroke);
+            line(p(r, 0.14, 0.5), p(r, 0.86, 0.5));
+            // A meridian: a narrow ellipse through the poles.
+            let meridian: Vec<_> = (0..=24)
+                .map(|i| {
+                    let t = std::f32::consts::TAU * i as f32 / 24.0;
+                    c + vec2(t.cos() * w * 0.15, t.sin() * w * 0.36)
+                })
+                .collect();
+            painter.add(Shape::line(meridian, Stroke::new(stroke.width, color)));
+        }
+        Icon::Code => {
+            line(p(r, 0.34, 0.28), p(r, 0.12, 0.5));
+            line(p(r, 0.12, 0.5), p(r, 0.34, 0.72));
+            line(p(r, 0.66, 0.28), p(r, 0.88, 0.5));
+            line(p(r, 0.88, 0.5), p(r, 0.66, 0.72));
+            line(p(r, 0.56, 0.2), p(r, 0.44, 0.8));
+        }
+        Icon::Document => {
+            let outline = vec![p(r, 0.24, 0.1), p(r, 0.6, 0.1), p(r, 0.78, 0.28), p(r, 0.78, 0.9), p(r, 0.24, 0.9), p(r, 0.24, 0.1)];
+            painter.add(Shape::line(outline, Stroke::new(stroke.width, color)));
+            for y in [0.46, 0.6, 0.74] {
+                line(p(r, 0.36, y), p(r, 0.66, y));
+            }
         }
         Icon::Timer => {
             let c = p(r, 0.5, 0.56);

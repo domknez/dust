@@ -23,7 +23,11 @@ const HEIGHT: f32 = 500.0;
 /// The equalizer's curve.
 const CURVE_HEIGHT: f32 = 84.0;
 /// Where a problem is reported.
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+const WEBSITE: &str = "https://knez.dev";
+/// What dust is, under its name in About.
+const TAGLINE: &str = "A free and open source music player for Deezer, Navidrome and your own music files.";
 /// The equalizer's presets.
 const PRESETS: [(&str, Gains); 5] = [
     ("Flat", [0.0; 5]),
@@ -75,7 +79,7 @@ impl Section {
             Section::Features => "Turn off the parts of dust you don't use, and pick the sidebar's pages",
             Section::Devices => "Speakers to play on, and a phone to control dust from",
             Section::Sync => "Where your Crate and play history are kept",
-            Section::About => "The version, updates and help",
+            Section::About => "The version, updates, links and help",
         }
     }
 }
@@ -123,6 +127,10 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
     (Section::Sync, "Backups", "restore", Needs::Nothing),
     (Section::About, "Updates", "check version new", Needs::Nothing),
+    (Section::About, "Website", "knez.dev homepage", Needs::Nothing),
+    (Section::About, "Source code", "github repository open source", Needs::Nothing),
+    (Section::About, "What's new", "release notes changelog version", Needs::Nothing),
+    (Section::About, "License", "licence mit free open source", Needs::Nothing),
     (Section::About, "Show log file", "troubleshooting debug log", Needs::Nothing),
     (Section::About, "Report a problem", "bug issue github help", Needs::Nothing),
 ];
@@ -596,29 +604,53 @@ impl App {
     }
 
     /// The version, updates, the log and reporting a problem.
+    /// Who dust is (logo, version, what it is), updates, links and help.
     fn about_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         let p = colors();
-        info_row(ui, None, &format!("dust {}", env!("CARGO_PKG_VERSION")), "Free and open source, under the MIT licence");
+        let version = env!("CARGO_PKG_VERSION");
+        card(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(16.0);
+                ui.add(egui::Image::from_texture((self.logo.id(), Vec2::splat(64.0))));
+                ui.add_space(6.0);
+                let (r, _) = ui.allocate_exact_size(vec2(140.0, 38.0), Sense::hover());
+                widgets::wordmark(ui.painter(), r.center(), egui::Align2::CENTER_CENTER, ty::ABOUT_WORDMARK);
+                ui.add_space(4.0);
+                version_pill(ui, &format!("Version {version}"));
+                ui.add_space(10.0);
+                ui.label(RichText::new(TAGLINE).font(ty::SECONDARY.font()).color(p.dim));
+                ui.add_space(16.0);
+            });
+        });
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            let status = self.updates.status();
+            if action_row(ui, Icon::Refresh, "Check for updates", &status, "Check now") {
+                acts.push(Action::CheckForUpdates);
+            }
+            let auto = self.updates.auto;
+            if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
+                acts.push(Action::AutoUpdate(!auto));
+            }
+        });
         ui.add_space(14.0);
-        widgets::caption(ui, "UPDATES");
-        let auto = self.updates.auto;
-        if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
-            acts.push(Action::AutoUpdate(!auto));
-        }
-        let status = self.updates.status();
-        if widgets::menu_row(ui, Some(Icon::Refresh), "Check now", Some(&status), false, p.text).clicked() {
-            acts.push(Action::CheckForUpdates);
-        }
+        widgets::caption(ui, "LINKS");
+        card(ui, |ui| {
+            link_row(ui, Icon::Globe, "Website", "knez.dev", WEBSITE);
+            link_row(ui, Icon::Code, "Source code", REPOSITORY.trim_start_matches("https://"), REPOSITORY);
+            let notes = format!("{REPOSITORY}/releases/tag/v{version}");
+            link_row(ui, Icon::Note, "What's new", &format!("dust {version}"), &notes);
+            link_row(ui, Icon::Lyrics, "Report a problem", "GitHub issues · the log file helps", ISSUES);
+            link_row(ui, Icon::Document, "License", "MIT · free to use, change and share", &format!("{REPOSITORY}/blob/main/LICENSE"));
+        });
         ui.add_space(14.0);
         widgets::caption(ui, "HELP");
-        let sub = Some("What happened with playback and AirPlay");
-        if widgets::menu_row(ui, None, "Show log file", sub, false, p.text).clicked() {
-            acts.push(Action::RevealLog);
-        }
-        let sub = Some("Opens dust's issues on GitHub; the log file helps");
-        if widgets::menu_row(ui, Some(Icon::External), "Report a problem", sub, false, p.text).clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES));
-        }
+        card(ui, |ui| {
+            let sub = Some("What happened with playback and AirPlay");
+            if widgets::menu_row(ui, None, "Show log file", sub, false, p.text).clicked() {
+                acts.push(Action::RevealLog);
+            }
+        });
     }
 
     /// The parts of dust that can be turned off; one that's off says its data is kept.
@@ -696,6 +728,66 @@ fn heading(ui: &mut Ui, title: &str, about: &str) {
 }
 
 /// A line that only says something: an optional icon, a title and a line under it.
+/// A rounded panel grouping rows, as About's cards are.
+fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    egui::Frame::new().fill(colors().surface).corner_radius(CornerRadius::same(radius::PANEL)).inner_margin(egui::Margin::same(6)).show(
+        ui,
+        |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        },
+    );
+}
+
+/// "Version 0.49.0" in a pill, centred.
+fn version_pill(ui: &mut Ui, text: &str) {
+    let p = colors();
+    let galley = ui.painter().layout_no_wrap(text.to_string(), ty::META.font(), p.dim);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(20.0, 8.0), Sense::hover());
+    ui.painter().rect(rect, CornerRadius::same(u8::MAX), p.raised, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, p.dim);
+}
+
+/// A row with an icon, two lines and a button at the right end; whether the
+/// button was clicked.
+fn action_row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, button: &str) -> bool {
+    let p = colors();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0)), icon, p.accent);
+    let x = rect.left() + 38.0;
+    let title = widgets::TextLine { text: title, style: ty::ITEM.strong(), color: p.text };
+    let sub = widgets::TextLine { text: sub, style: ty::SMALL, color: p.dim };
+    widgets::two_lines(ui.painter(), x, rect.center().y, rect.width() - 160.0, title, sub);
+    let right = Rect::from_min_max(pos2(rect.right() - 130.0, rect.top()), rect.right_bottom() - vec2(10.0, 0.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(right).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+        widgets::pill(ui, button, None, false).clicked()
+    })
+    .inner
+}
+
+/// A link: icon and name, where it leads at the right end; opens it when clicked.
+fn link_row(ui: &mut Ui, icon: Icon, title: &str, shown: &str, url: &str) {
+    let p = colors();
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+    let resp = resp.on_hover_text(url).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let painter = ui.painter();
+    if resp.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(radius::CONTROL - 1), p.raised);
+    }
+    icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), icon, p.dim);
+    widgets::text_left(painter, pos2(rect.left() + 38.0, rect.center().y), title, ty::ITEM, p.text, 160.0);
+    let arrow = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(12.0));
+    icons::paint(painter, arrow, Icon::External, if resp.hovered() { p.text } else { p.faint });
+    let galley = painter.layout_no_wrap(shown.to_string(), ty::SMALL.font(), p.faint);
+    let room = rect.width() - 38.0 - 170.0 - 30.0;
+    if galley.size().x <= room {
+        painter.galley(pos2(arrow.left() - 8.0 - galley.size().x, rect.center().y - galley.size().y / 2.0), galley, p.faint);
+    }
+    if resp.clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+    }
+}
+
 fn info_row(ui: &mut Ui, icon: Option<Icon>, title: &str, sub: &str) {
     let p = colors();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());

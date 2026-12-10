@@ -63,6 +63,8 @@ pub const ARTIST_NAME: Text = Text::display(80.0);
 pub const PAGE_TITLE: Text = Text::display(34.0);
 /// Sidebar wordmark.
 pub const WORDMARK: Text = Text::mono(17.0).strong();
+/// The wordmark at the top of Settings → About.
+pub const ABOUT_WORDMARK: Text = Text::mono(28.0).strong();
 /// Home page section headings.
 pub const SECTION_TITLE: Text = Text::display(19.0);
 /// Synced lyrics on their page, each line the same size so none moves when lit.

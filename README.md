@@ -399,8 +399,9 @@ a list of sections on the left:
 - **Devices:** **AirPlay** (off: no looking for speakers on the network; on: the
   speakers found, click one to play on it) and the phone remote
 - **Crate & history:** keep them on this computer or sync them through a folder
-- **About:** the version, checking for updates automatically (on by default) or now,
-  the log file and *Report a problem*
+- **About:** dust's logo and version; checking for updates automatically (on by default)
+  or now; links to the website (knez.dev), the source code, the release notes of the
+  version you have, *Report a problem* and the MIT license; and the log file
 
 dust also remembers your **volume** and your **speaker**: the last AirPlay speaker you
 picked is selected again automatically once it appears on the network (it only connects

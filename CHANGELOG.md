@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Settings → *About* shows dust's logo and version, updates, and links to the website,
+  the source code, this version's release notes, issues and the license
+
 ## 0.49.0 (2026-12-10)
 
 - Local files: play the music folders on your computer, without an account or a
