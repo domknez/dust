@@ -1,5 +1,5 @@
-//! Login screen: "Log in with Deezer" (webview) or paste an ARL cookie, or connect
-//! a Navidrome server.
+//! Login screen: "Log in with Deezer" (webview) or paste an ARL cookie, connect
+//! a Navidrome server, or play music folders on this computer.
 
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
@@ -30,6 +30,10 @@ impl App {
                 ui.add_space(4.0);
                 if ui.link(RichText::new("Connect a Navidrome server").font(ty::BODY.font())).clicked() {
                     acts.push(Action::OpenServerForm);
+                }
+                ui.add_space(4.0);
+                if ui.link(RichText::new("Play music folders on this computer").font(ty::BODY.font())).clicked() {
+                    acts.push(Action::OpenFoldersForm);
                 }
                 if let Some(e) = &self.login.error {
                     ui.add_space(12.0);

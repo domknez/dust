@@ -4,7 +4,7 @@
 //! server's `queue-navidrome.json`).
 
 use super::{Flow, Status};
-use crate::model::{Art, ArtistRef, DeezerSong, Episode, Origin, ServerSong, Track, TrackId};
+use crate::model::{Art, ArtistRef, DeezerSong, Episode, FileSong, Origin, ServerSong, Track, TrackId};
 use crate::settings;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -110,10 +110,11 @@ fn decode(v: &Value) -> Option<Saved> {
 /// server. Files from 0.19 and before have a number standing for a server song's id
 /// too; its real one is `server.id`, which is still written.
 pub(crate) fn encode_track(t: &Track) -> Value {
-    let (song, episode, server) = match &t.origin {
-        Origin::Deezer(song) => (Some(song), None, None),
-        Origin::Episode(episode) => (None, Some(episode), None),
-        Origin::Server(server) => (None, None, Some(server)),
+    let (song, episode, server, file) = match &t.origin {
+        Origin::Deezer(song) => (Some(song), None, None, None),
+        Origin::Episode(episode) => (None, Some(episode), None, None),
+        Origin::Server(server) => (None, None, Some(server), None),
+        Origin::File(file) => (None, None, None, Some(file)),
     };
     let mut v = json!({
         "id": t.id.as_str().parse::<u64>().map_or_else(|_| json!(t.id.as_str()), Value::from),
@@ -134,6 +135,10 @@ pub(crate) fn encode_track(t: &Track) -> Value {
     // Only where known: files from before 0.43 don't have it.
     if let Some(gain) = t.gain {
         v["gain"] = json!(gain);
+    }
+    // Only for local files (0.49 and later).
+    if let Some(file) = file {
+        v["file"] = json!({"suffix": file.suffix});
     }
     v
 }
@@ -158,10 +163,12 @@ pub(crate) fn decode_track(v: &Value) -> Option<Track> {
         (None, Value::String(id)) if !id.is_empty() => TrackId::new(id),
         _ => return None,
     };
-    let origin = match (server, episode) {
-        (Some((_, server)), _) => Origin::Server(server),
-        (None, Some(episode)) => Origin::Episode(episode),
-        (None, None) => {
+    let file = v["file"].as_object().map(|f| FileSong { suffix: f.get("suffix").and_then(Value::as_str).unwrap_or_default().to_string() });
+    let origin = match (server, episode, file) {
+        (Some((_, server)), _, _) => Origin::Server(server),
+        (None, Some(episode), _) => Origin::Episode(episode),
+        (None, None, Some(file)) => Origin::File(file),
+        (None, None, None) => {
             let fallback = v["fallback"].as_object().and_then(|f| Some((f.get("id")?.as_u64()?, f.get("token")?.as_str()?.to_string())));
             Origin::Deezer(DeezerSong { token: s("token"), fallback })
         }
@@ -195,6 +202,8 @@ fn legacy_art(cover: &str, origin: &Origin) -> Option<Art> {
     match origin {
         Origin::Server(_) => Art::new(cover.strip_prefix("sub:").unwrap_or(cover)),
         _ if cover.is_empty() => None,
+        // Local files came after `art`.
+        Origin::File(_) => None,
         Origin::Episode(_) => Art::new(format!("talk/{cover}")),
         Origin::Deezer(_) => Art::new(format!("cover/{cover}")),
     }
@@ -263,6 +272,21 @@ mod tests {
     /// A server song with the server's own id.
     fn server_song(id: &str) -> Track {
         Track { id: TrackId::new(id), origin: Origin::Server(ServerSong { suffix: "flac".into() }), ..track(4) }
+    }
+
+    #[test]
+    fn local_files_keep_their_path_and_type() {
+        let file = Track {
+            id: TrackId::new("/Music/Björk/Homogenic/01 Hunter.flac"),
+            origin: Origin::File(FileSong { suffix: "flac".into() }),
+            gain: Some(-3.5),
+            ..track(5)
+        };
+        let st = Status { queue: Arc::new(vec![file.clone(), track(1)]), index: 0, ..Default::default() };
+        let saved = encode(&st);
+        assert_eq!(saved["tracks"][0]["file"]["suffix"], "flac");
+        assert!(saved["tracks"][1].get("file").is_none(), "only local files say so");
+        assert_eq!(decode(&saved).unwrap().tracks, vec![file, track(1)]);
     }
 
     #[test]

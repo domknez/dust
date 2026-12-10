@@ -39,7 +39,7 @@ impl NowPlaying {
             self.track = track_id;
             let metadata = match &st.track {
                 Some(t) => {
-                    let cover = t.art.as_ref().and_then(|art| covers.url(art, COVER_SIZE));
+                    let cover = t.art.as_ref().and_then(|art| covers.url(art, COVER_SIZE)).and_then(crate::local::for_system);
                     let metadata = MediaMetadata {
                         title: Some(&t.title),
                         artist: Some(&t.artist),

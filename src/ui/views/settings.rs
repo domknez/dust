@@ -358,7 +358,12 @@ impl App {
         let p = colors();
         if let Some(client) = &self.client {
             let deezer = client.id() == crate::deezer::ID;
-            info_row(ui, Some(if deezer { Icon::Streaming } else { Icon::Server }), &self.account_name(), &client.label());
+            let icon = match client.id() {
+                crate::deezer::ID => Icon::Streaming,
+                crate::local::ID => Icon::Folder,
+                _ => Icon::Server,
+            };
+            info_row(ui, Some(icon), &self.account_name(), &client.label());
             let switchable = deezer && self.login.family.is_some();
             if switchable && widgets::menu_row(ui, Some(Icon::Streaming), "Switch profile…", None, false, p.text).clicked() {
                 acts.push(Action::ShowSettings(false));
@@ -369,15 +374,20 @@ impl App {
                 acts.push(Action::LogOut);
             }
         }
+        if self.client.as_ref().is_some_and(|c| c.id() == crate::local::ID) {
+            self.local_settings(ui, acts);
+        }
         if self.features().quality {
             ui.add_space(14.0);
             self.quality_picker(ui, acts);
         }
-        ui.add_space(14.0);
-        widgets::caption(ui, "LISTENING");
-        let (title, sub) = self.client.as_ref().map_or(("Report listens", ""), |c| c.listen_reports());
-        if widgets::switch_row(ui, title, Some(sub), self.prefs.report_listens, true).clicked() {
-            acts.push(Action::ToggleReportListens);
+        if self.features().listen_reports {
+            ui.add_space(14.0);
+            widgets::caption(ui, "LISTENING");
+            let (title, sub) = self.client.as_ref().map_or(("Report listens", ""), |c| c.listen_reports());
+            if widgets::switch_row(ui, title, Some(sub), self.prefs.report_listens, true).clicked() {
+                acts.push(Action::ToggleReportListens);
+            }
         }
         if self.features().ban {
             ui.add_space(14.0);

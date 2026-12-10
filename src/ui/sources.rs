@@ -35,6 +35,7 @@ pub(super) struct SourceUi {
 pub(super) const MENU: &[SourceUi] = &[
     SourceUi { id: deezer::ID, icon: Icon::Streaming, connect: connect_deezer },
     SourceUi { id: subsonic::ID, icon: Icon::Server, connect: connect_server },
+    SourceUi { id: crate::local::ID, icon: Icon::Folder, connect: super::local_files::connect },
 ];
 
 /// Deezer's login window, where this build has it.
@@ -93,6 +94,8 @@ pub struct Sources {
     pub(super) connecting: Load<Subsonic>,
     pub(super) connecting_new: Option<Server>,
     pub form: Option<ServerForm>,
+    /// Local music folders, while added, and their dialog.
+    pub local: super::local_files::LocalFiles,
     /// The preferred source ([`crate::settings::Prefs::source`], or one the
     /// listener picked) is in use, so a login finishing later doesn't switch away
     /// from it. Until then another source may stand in, without becoming the
@@ -102,7 +105,14 @@ pub struct Sources {
 
 impl Sources {
     pub fn new() -> Self {
-        Sources { logged_in: HashMap::new(), connecting: Load::Idle, connecting_new: None, form: None, settled: false }
+        Sources {
+            logged_in: HashMap::new(),
+            connecting: Load::Idle,
+            connecting_new: None,
+            form: None,
+            local: Default::default(),
+            settled: false,
+        }
     }
 
     pub fn connecting(&self) -> bool {
@@ -112,6 +122,11 @@ impl Sources {
     /// The logged-in source of this kind.
     pub fn get(&self, id: SourceId) -> Option<&Shared> {
         self.logged_in.get(&id)
+    }
+
+    /// A source just added from its dialog.
+    pub(super) fn add(&mut self, source: Shared) {
+        self.logged_in.insert(source.id(), source);
     }
 
     /// The first logged-in source, in [`KINDS`] order.
@@ -130,6 +145,7 @@ impl App {
         if let Some(server) = credentials::load(subsonic::ID).and_then(|text| Server::from_json(&text)) {
             self.sources.connecting.start(&self.jobs, move || Subsonic::connect(&server));
         }
+        self.start_local();
     }
 
     /// A source logged in: use it if nothing is in use yet, or if it's the one used
@@ -241,6 +257,12 @@ impl App {
         if id == deezer::ID {
             // A login (a pick) still on its way would store the session again.
             self.login = Login::default();
+        }
+        if id == crate::local::ID {
+            if let Some(local) = &self.sources.local.source {
+                local.stop();
+            }
+            self.sources.local = Default::default();
         }
         self.sources.logged_in.remove(&id);
         match self.sources.first() {
@@ -371,7 +393,7 @@ impl App {
     }
 }
 
-const DIALOG_WIDTH: f32 = 400.0;
+pub(super) const DIALOG_WIDTH: f32 = 400.0;
 
 /// Small mono label above a form field, with an optional note at the right end.
 fn field_label(ui: &mut egui::Ui, text: &str, note: Option<&str>) {

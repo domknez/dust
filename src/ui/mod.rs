@@ -40,6 +40,7 @@ mod import;
 mod library;
 mod likes;
 mod load;
+mod local_files;
 mod notify;
 mod now_playing;
 mod palette;

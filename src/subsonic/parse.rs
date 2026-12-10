@@ -3,8 +3,8 @@
 
 use super::api;
 use crate::model::{
-    Art, ArtistRef, Item, ItemKind, LyricLine, Lyrics, Origin, Playlist, PlaylistId, REFERENCE_ABOVE_REPLAYGAIN, ReleaseInfo, ReleaseKind,
-    Result, Section, ServerSong, Track, TrackId,
+    Art, ArtistRef, Item, ItemKind, LyricLine, Lyrics, Origin, Playlist, PlaylistId, ReleaseInfo, ReleaseKind, Result, Section, ServerSong,
+    Track, TrackId,
 };
 use serde_json::Value;
 
@@ -81,9 +81,7 @@ pub fn song(v: &Value) -> Option<Track> {
 /// the file's tags; 0 is what some servers say for none). Up only as far as its
 /// `trackPeak` (1 is full scale) leaves room; not at all without one.
 fn gain(replay_gain: &Value) -> Option<f32> {
-    let gain = decimal(&replay_gain["trackGain"]).filter(|g| *g != 0.0)? as f32 + REFERENCE_ABOVE_REPLAYGAIN;
-    let room = decimal(&replay_gain["trackPeak"]).filter(|p| *p > 0.0).map_or(0.0, |peak| -20.0 * peak.log10() as f32);
-    Some(gain.min(room.max(0.0)))
+    crate::model::replay_gain_turn(decimal(&replay_gain["trackGain"])?, decimal(&replay_gain["trackPeak"]))
 }
 
 pub fn songs(values: Vec<&Value>) -> Vec<Track> {

@@ -350,11 +350,24 @@ fn cover(shared: &Shared, track: &str) -> Reply {
         return kept(cover);
     }
     // Fetched without holding the others up; two phones may both fetch it.
-    let agent = crate::http::agent(crate::http::USER_AGENT, Some(COVER_TIMEOUT));
-    let fetched = agent.get(&url).call().and_then(|r| {
-        let kind = image_kind(r.headers().get("Content-Type").and_then(|v| v.to_str().ok()).unwrap_or_default());
-        Ok((kind, r.into_body().with_config().limit(MAX_COVER).read_to_vec()?))
-    });
+    let fetched = match crate::local::picture(&url) {
+        // A local file's, read from the disk.
+        Some((_, bytes)) => match bytes {
+            Ok(Some(bytes)) => Ok((sniffed_kind(&bytes), bytes)),
+            Ok(None) => return Reply::empty("404 Not Found"),
+            Err(e) => {
+                log_debug!("remote: cover: {e}");
+                return Reply::empty("502 Bad Gateway");
+            }
+        },
+        None => {
+            let agent = crate::http::agent(crate::http::USER_AGENT, Some(COVER_TIMEOUT));
+            agent.get(&url).call().and_then(|r| {
+                let kind = image_kind(r.headers().get("Content-Type").and_then(|v| v.to_str().ok()).unwrap_or_default());
+                Ok((kind, r.into_body().with_config().limit(MAX_COVER).read_to_vec()?))
+            })
+        }
+    };
     match fetched {
         Ok((kind, bytes)) => {
             let cover = Cover { url, bytes: Arc::new(bytes), kind };
@@ -366,6 +379,17 @@ fn cover(shared: &Shared, track: &str) -> Reply {
             log_debug!("remote: cover: {e}");
             Reply::empty("502 Bad Gateway")
         }
+    }
+}
+
+/// A picture file's type, by its first bytes.
+fn sniffed_kind(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/jpeg"
     }
 }
 

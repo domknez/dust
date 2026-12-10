@@ -783,6 +783,7 @@ impl App {
     pub(super) fn tick(&mut self, ctx: &egui::Context) {
         self.poll_loads(ctx);
         self.updates.poll(ctx);
+        self.local_tick(ctx);
         if self.client.is_none() {
             self.global_keys_tick(ctx, None);
             self.tray_tick(ctx, None);
@@ -851,6 +852,7 @@ impl eframe::App for App {
         if self.client.is_none() {
             self.login_screen(ui, &mut acts);
             self.server_dialog(&ctx, &mut acts);
+            self.folders_dialog(&ctx, &mut acts);
             self.apply(&ctx, acts);
             return;
         }
@@ -909,6 +911,7 @@ impl eframe::App for App {
         self.playlist_dialog(&ctx, &mut acts);
         self.settings_window(&ctx, &st, &mut acts);
         self.server_dialog(&ctx, &mut acts);
+        self.folders_dialog(&ctx, &mut acts);
         self.palette_window(&ctx, &st, &mut acts);
         self.apply(&ctx, acts);
     }

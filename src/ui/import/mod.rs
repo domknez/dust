@@ -117,7 +117,8 @@ impl App {
     /// Only while no import is open (a stray drop would end it) and not in the
     /// mini player (which has no room for the dialog).
     pub(in crate::ui) fn dropped_files(&mut self, ctx: &egui::Context) {
-        if self.client.is_none() || self.importing.step.is_some() || self.mini_player.is_some() {
+        // The music folders dialog takes folders dropped while it's open.
+        if self.client.is_none() || self.importing.step.is_some() || self.mini_player.is_some() || self.sources.local.form.is_some() {
             return;
         }
         let (dropped, hovering) =
