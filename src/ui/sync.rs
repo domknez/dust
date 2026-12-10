@@ -62,8 +62,13 @@ impl Log {
         Log { name, local: local.map(Path::to_path_buf), sync: sync.cloned() }
     }
 
+    /// Whether it's kept in a sync folder (rather than in the database alone).
+    pub fn syncing(&self) -> bool {
+        self.sync.is_some()
+    }
+
     /// The file this computer writes.
-    fn own(&self) -> Option<PathBuf> {
+    pub fn own(&self) -> Option<PathBuf> {
         match &self.sync {
             Some(sync) => Some(sync.dir.join(format!("{}-{}.jsonl", self.name, sync.device))),
             None => Some(self.local.as_ref()?.join(format!("{}.jsonl", self.name))),
@@ -80,15 +85,7 @@ impl Log {
 
     /// The lines of every file, each file's in order.
     pub fn read(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        for file in self.sources() {
-            match std::fs::read_to_string(&file) {
-                Ok(text) => lines.extend(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string)),
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => log_warn!("could not read {}: {e}", file.display()),
-                Err(_) => {}
-            }
-        }
-        lines
+        self.sources().iter().filter_map(|f| read_file(f)).flatten().collect()
     }
 
     /// How many lines this computer's file has.
@@ -181,6 +178,19 @@ pub fn write_lines(file: &Path, lines: &[String]) -> bool {
         Err(e) => {
             log_warn!("could not write {}: {e}", file.display());
             false
+        }
+    }
+}
+
+/// The lines of one log file; None if it can't be read (an empty list if it's
+/// not there).
+pub fn read_file(file: &Path) -> Option<Vec<String>> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Some(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
+        Err(e) => {
+            log_warn!("could not read {}: {e}", file.display());
+            None
         }
     }
 }

@@ -11,6 +11,7 @@ mod atomic_file;
 mod cli;
 mod clock;
 mod credentials;
+mod db;
 mod deezer;
 mod http;
 mod icon;
