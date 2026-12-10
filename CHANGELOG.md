@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An icon in the menu bar (system tray), off until turned on (Settings → *General*):
+  its menu shows what's playing, plays, pauses, skips and loves, and shows or quits dust
+
 ## 0.47.0 (2026-12-10)
 
 - Global shortcuts, off until turned on (Settings → *General*): play/pause, next,
