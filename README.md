@@ -256,6 +256,15 @@ You need Deezer Premium, a Navidrome / Subsonic server, or both.
   includes a `.desktop` entry and icon).
 - **Nix / NixOS:** a flake; see [docs/nix.md](docs/nix.md).
 
+Or with a package manager (the package is called `dust-player`, as `dust` is the disk
+usage tool's name):
+
+- **Homebrew (macOS):** `brew install --cask domknez/tap/dust-player`. The same first
+  launch steps as above apply
+- **winget (Windows):** `winget install domknez.dust`; run it as `dust-player`
+- **AUR (Arch Linux):** `dust-player-bin`, e.g. `yay -S dust-player-bin`; run it as
+  `dust-player`
+
 Later versions install themselves from inside dust. On Windows and
 Linux that needs dust's folder to be writable by you (e.g. `~/.local/bin`); otherwise
 the update button opens the download page.
@@ -284,6 +293,11 @@ Releases:
 The Release workflow builds every platform and publishes the GitHub Release. Adding the
 Apple secrets listed in `.github/workflows/release.yml` makes it sign with a Developer ID
 and notarize.
+After publishing it sends the new version to winget (a pull request to
+microsoft/winget-pkgs, with the `WINGET_TOKEN` secret) and the AUR (`packaging/aur/PKGBUILD`,
+with `AUR_SSH_PRIVATE_KEY`). The Homebrew cask (`packaging/homebrew/`, served from
+[domknez/homebrew-tap](https://github.com/domknez/homebrew-tap)) always installs the
+latest release, so it never changes.
 
 Linux needs ALSA, D-Bus and WebKitGTK headers:
 `sudo apt install libasound2-dev libdbus-1-dev libwebkit2gtk-4.1-dev pkg-config`.
