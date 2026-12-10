@@ -72,7 +72,14 @@ impl App {
         // The database (the whole history, the local library) once a day too: one
         // copy, which a broken database is replaced with.
         if let Some(settings) = root.parent() {
-            self.db.back_up(&settings.join(crate::db::BACKUP));
+            let copy = settings.join(crate::db::BACKUP);
+            let fresh = std::fs::metadata(&copy).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            // Made today already (by an earlier run); else in the background, as a
+            // big library takes a moment.
+            if fresh.is_none_or(|age| age > std::time::Duration::from_secs(20 * 60 * 60)) {
+                let db = self.db.clone();
+                let _ = std::thread::Builder::new().name("db-copy".into()).spawn(move || db.back_up(&copy));
+            }
         }
         self.sync.backed_up = Some(today);
     }

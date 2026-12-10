@@ -207,7 +207,10 @@ fn broken(e: &rusqlite::Error) -> bool {
 /// Rename a broken database (and its journal files) out of the way.
 fn put_aside(path: &Path) -> PathBuf {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let aside = path.with_extension(format!("db.broken-{stamp}"));
+    let aside = (0..)
+        .map(|n| path.with_extension(if n == 0 { format!("db.broken-{stamp}") } else { format!("db.broken-{stamp}-{n}") }))
+        .find(|p| !p.exists())
+        .expect("a free name");
     if let Err(e) = std::fs::rename(path, &aside) {
         log_warn!("could not move {} aside: {e}", path.display());
     }
