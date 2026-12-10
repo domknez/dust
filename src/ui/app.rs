@@ -790,7 +790,7 @@ impl App {
             taskbar.update(&st);
         }
         self.notify_new_track(ctx, &st);
-        self.remote_tick(&st);
+        self.remote_tick(ctx, &st);
         // Also in the mini player, so an error doesn't show late, once back.
         self.toasts.player_error(ctx, st.error.as_deref());
         self.status = Some(st);

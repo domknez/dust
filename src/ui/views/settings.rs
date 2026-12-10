@@ -111,6 +111,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
     (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
     (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
+    (Section::Devices, "Party mode", "guests party queue add songs friends", Needs::Nothing),
     (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
     (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
     (Section::Sync, "Backups", "restore", Needs::Nothing),
@@ -492,6 +493,41 @@ impl App {
         });
         ui.add_space(10.0);
         note(ui, "Anyone with the code can control dust from this network, so keep it to your own phones.");
+        self.party_settings(ui, acts);
+    }
+
+    /// Party mode: guests add songs from their phones, with a code of their own.
+    fn party_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        ui.add_space(18.0);
+        widgets::caption(ui, "PARTY MODE");
+        let on = self.prefs.party;
+        let sub = Some("Guests add songs to Up next from their phones; they can't control playback");
+        if widgets::switch_row(ui, "Party mode", sub, on, true).clicked() {
+            acts.push(Action::Party(!on));
+        }
+        let Some(url) = self.remote.as_ref().and_then(|state| state.remote.guest_url()) else { return };
+        ui.add_space(12.0);
+        ui.horizontal_top(|ui| {
+            qr_code(ui, &url, 172.0);
+            ui.add_space(14.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Guests scan this one").font(ty::BODY.font()).color(colors().text));
+                note(ui, "They see what's playing and what's next, find songs and add up to three at a time, by name.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.link(RichText::new("Copy link").font(ty::SMALL.font()).color(colors().dim)).clicked() {
+                        ui.ctx().copy_text(url.clone());
+                    }
+                    ui.add_space(10.0);
+                    let lock = ui.link(RichText::new("Lock out guests").font(ty::SMALL.font()).color(colors().danger));
+                    if lock.on_hover_text("A new party code: guests let in so far need the new one").clicked() {
+                        acts.push(Action::NewPartyKey);
+                    }
+                });
+            });
+        });
+        ui.add_space(10.0);
+        note(ui, "Their songs wait in Up next with their names; remove any as usual.");
     }
 
     /// The version, updates, the log and reporting a problem.

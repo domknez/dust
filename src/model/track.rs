@@ -32,8 +32,18 @@ pub struct Track {
     /// loudness, when its source says how loud it is: up only as far as its peaks
     /// leave room, so nothing is squashed.
     pub gain: Option<f32>,
+    /// The guest who added it from the phone remote's party page; None for
+    /// everything else. Not saved with the queue.
+    pub guest: Option<std::sync::Arc<Guest>>,
     /// What the track's source needs to play it.
     pub origin: Origin,
+}
+
+/// A guest of party mode: the id their phone was given, and the name they gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guest {
+    pub id: String,
+    pub name: String,
 }
 
 /// dust's reference loudness sits this far (dB) above ReplayGain's (−14 LUFS,
@@ -78,6 +88,7 @@ impl Track {
             available: true,
             available_from: String::new(),
             gain: None,
+            guest: None,
             origin: Origin::Deezer(DeezerSong::default()),
         }
     }

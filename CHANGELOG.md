@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Party mode (Settings → *Devices*, with the phone remote on): guests scan a code of
+  their own to see what's playing and next and add songs from their phones, three
+  waiting each, without control of playback
+
 ## 0.45.0 (2026-12-10)
 
 - Install with a package manager: Homebrew (`brew install --cask domknez/tap/dust-player`),

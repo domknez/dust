@@ -199,7 +199,7 @@ function drawList() {
   if (!state) return;
   let rows = [];
   if (tab === "queue") {
-    rows = state.upcoming.map(t => row(t.title, t.artist, false, () => send({ do: "jump", index: t.index })));
+    rows = state.upcoming.map(t => row(t.title, t.guest ? `${t.artist} · added by ${t.guest}` : t.artist, false, () => send({ do: "jump", index: t.index })));
     if (!rows.length) list.innerHTML = '<div class="empty">Nothing up next</div>';
   } else if (tab === "speakers") {
     rows = state.speakers.map(name => row(name, "", name === state.speaker, () => send({ do: "speaker", name })));

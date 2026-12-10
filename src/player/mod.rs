@@ -127,6 +127,9 @@ pub enum Cmd {
     Enqueue(Vec<Track>),
     /// Insert right after the current track.
     PlayNext(Vec<Track>),
+    /// A guest's pick from the phone remote's party page: queued after the guests'
+    /// picks already waiting, else next; with nothing queued, it plays.
+    GuestPick(Box<Track>),
     /// Remove the queue entry at an index.
     Remove(usize),
     /// Move a queue entry from one index to another.

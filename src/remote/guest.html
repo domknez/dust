@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161718">
+<title>dust · party</title>
+<style>
+  :root {
+    --bg: #161718; --surface: #1c1d1f; --hover: #232427; --line: #2a2c2f;
+    --text: #e6e6e3; --dim: #9c9ea3; --faint: #757880;
+    --accent: #c6f36b; --on-accent: #1a1f0a; --danger: #f2704c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 18px max(90px, env(safe-area-inset-bottom));
+    max-width: 520px; margin: 0 auto;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; width: 100%; outline: none; }
+  input:focus { border-color: var(--faint); }
+  svg { display: block; }
+
+  .brand { color: var(--dim); font-size: 14px; letter-spacing: .04em; margin-bottom: 14px; }
+  .brand b { color: var(--accent); font-weight: 600; }
+  #offline { display: none; background: var(--surface); color: var(--danger); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+  body.offline #offline { display: block; }
+
+  .now { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; }
+  .now .art { width: 64px; height: 64px; border-radius: 8px; background: var(--hover); flex: none; object-fit: cover; }
+  .now .art:not([src]) { visibility: hidden; }
+  .now .main { min-width: 0; }
+  .label { color: var(--faint); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .artist { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  h2 { font-size: 13px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin: 24px 0 8px; }
+  .join { display: flex; gap: 8px; }
+  .btn { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 18px; font-weight: 600; flex: none; }
+  .btn:active { filter: brightness(.9); }
+  .who { color: var(--dim); font-size: 14px; margin-bottom: 10px; }
+  .who button { color: var(--faint); text-decoration: underline; margin-left: 6px; }
+
+  .row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; }
+  .row .main { flex: 1; min-width: 0; }
+  .row .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .s { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .guest { color: var(--accent); }
+  .add { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--text);
+    background: var(--hover); flex: none; }
+  .add:active { filter: brightness(1.2); }
+  .add.done { color: var(--on-accent); background: var(--accent); }
+  .empty { color: var(--faint); padding: 12px 8px; }
+
+  #message { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    width: calc(100% - 36px); max-width: 484px; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 16px; display: none; }
+  #message.show { display: block; }
+  #message.bad { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="brand"><b>dust</b> · party</div>
+<div id="offline">dust isn't reachable. Is it running, on this network?</div>
+
+<div class="now">
+  <img class="art" id="art" alt="" onerror="this.removeAttribute('src')">
+  <div class="main">
+    <div class="label">Now playing</div>
+    <div class="title" id="title">Nothing playing</div>
+    <div class="artist" id="artist"></div>
+  </div>
+</div>
+
+<h2>Add a song</h2>
+<form class="join" id="join" hidden>
+  <input id="name" maxlength="24" placeholder="Your name" autocomplete="nickname" enterkeyhint="done">
+  <button class="btn" type="submit">Join</button>
+</form>
+<div id="adding" hidden>
+  <div class="who">Adding as <span id="who"></span><button id="rename" type="button">change</button></div>
+  <form id="find"><input id="query" type="search" placeholder="Song or artist" enterkeyhint="search" autocomplete="off"></form>
+  <div id="results"></div>
+</div>
+
+<h2>Up next</h2>
+<div id="upcoming"></div>
+
+<div id="message"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const PLUS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const CHECK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+let name = localStorage.getItem("dust_guest_name") || "";
+let shown = "";
+
+function say(text, bad) {
+  const m = $("message");
+  m.textContent = text;
+  m.className = "show" + (bad ? " bad" : "");
+  clearTimeout(say.timer);
+  say.timer = setTimeout(() => { m.className = ""; }, 3500);
+}
+
+function row(title, sub, guest) {
+  const r = document.createElement("div");
+  r.className = "row";
+  const main = document.createElement("div");
+  main.className = "main";
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = title;
+  const s = document.createElement("div");
+  s.className = "s";
+  s.textContent = sub;
+  if (guest) {
+    const g = document.createElement("span");
+    g.className = "guest";
+    g.textContent = ` · ${guest}`;
+    s.appendChild(g);
+  }
+  main.append(t, s);
+  r.appendChild(main);
+  return r;
+}
+
+function showName() {
+  $("join").hidden = !!name;
+  $("adding").hidden = !name;
+  $("who").textContent = name;
+}
+
+$("join").onsubmit = e => {
+  e.preventDefault();
+  const given = $("name").value.trim();
+  if (!given) return;
+  name = given.slice(0, 24);
+  localStorage.setItem("dust_guest_name", name);
+  showName();
+  $("query").focus();
+};
+$("rename").onclick = () => {
+  $("name").value = name;
+  name = "";
+  showName();
+  $("name").focus();
+};
+
+$("find").onsubmit = async e => {
+  e.preventDefault();
+  const q = $("query").value.trim();
+  if (!q) return;
+  $("query").blur();
+  const results = $("results");
+  results.innerHTML = '<div class="empty">Searching…</div>';
+  try {
+    const r = await fetch("/api/search?q=" + encodeURIComponent(q), { cache: "no-store" });
+    if (r.status === 403) { location.reload(); return; }
+    if (r.status === 429) { results.innerHTML = '<div class="empty"></div>'; results.firstChild.textContent = await r.text(); return; }
+    if (!r.ok) throw new Error(r.status);
+    const { tracks } = await r.json();
+    results.replaceChildren();
+    if (!tracks.length) results.innerHTML = '<div class="empty">Nothing found</div>';
+    for (const t of tracks) {
+      const r = row(t.title, [t.artist, t.album].filter(Boolean).join(" · "));
+      const b = document.createElement("button");
+      b.className = "add";
+      b.innerHTML = PLUS;
+      b.setAttribute("aria-label", "Add " + t.title);
+      b.onclick = () => add(t, b);
+      r.appendChild(b);
+      results.appendChild(r);
+    }
+  } catch (err) {
+    results.innerHTML = '<div class="empty">The search didn’t work; try again.</div>';
+  }
+};
+
+async function add(track, button) {
+  if (button.classList.contains("done")) return;
+  try {
+    const r = await fetch("/api/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Dust": "1" },
+      body: JSON.stringify({ id: track.id, name }),
+    });
+    if (r.status === 403) { location.reload(); return; }
+    if (r.status === 409 || r.status === 404) { say(await r.text(), true); return; }
+    if (!r.ok) throw new Error(r.status);
+    button.classList.add("done");
+    button.innerHTML = CHECK;
+    say(`Added ${track.title}`);
+    setTimeout(poll, 300);
+  } catch (err) {
+    say("That didn’t work; try again.", true);
+  }
+}
+
+function draw(state) {
+  const t = state.track;
+  $("title").textContent = t ? t.title : "Nothing playing";
+  $("artist").textContent = t ? t.artist : "";
+  const art = $("art");
+  if (t && t.cover) {
+    if (art.getAttribute("src") !== t.cover) art.src = t.cover;
+  } else {
+    art.removeAttribute("src");
+  }
+  // Rebuilt only when it changed, so a list being scrolled stays put.
+  const key = JSON.stringify(state.upcoming);
+  if (key === shown) return;
+  shown = key;
+  const list = $("upcoming");
+  list.replaceChildren();
+  if (!state.upcoming.length) list.innerHTML = '<div class="empty">Nothing yet: add a song</div>';
+  for (const u of state.upcoming.slice(0, 30)) list.appendChild(row(u.title, u.artist, u.guest));
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (r.status === 403) { location.reload(); return; }
+    if (!r.ok) throw new Error(r.status);
+    draw(await r.json());
+    document.body.classList.remove("offline");
+  } catch (err) {
+    document.body.classList.add("offline");
+  }
+}
+
+showName();
+poll();
+setInterval(poll, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>

@@ -136,6 +136,10 @@ pub enum Action {
     Remote(bool),
     /// Lock out the phones let in so far: they scan the QR code again.
     NewRemoteKey,
+    /// Party mode on or off: guests add songs from their phones.
+    Party(bool),
+    /// Lock out the guests let in so far: they need the new party code.
+    NewPartyKey,
     /// New releases go in the Crate, or not.
     ReleaseAlerts(bool),
     /// Turn a part of dust on or off.
@@ -312,6 +316,8 @@ impl App {
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),
             Action::Remote(on) => self.set_remote(ctx, on),
             Action::NewRemoteKey => self.new_remote_key(),
+            Action::Party(on) => self.set_party(on),
+            Action::NewPartyKey => self.new_party_key(),
             Action::ReleaseAlerts(on) => self.prefs.update(|p| p.release_alerts = on),
             Action::ResultsAsList(on) => self.prefs.update(|p| p.results_list = on),
             Action::AutoUpdate(on) => {

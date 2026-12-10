@@ -151,7 +151,8 @@ impl Queue {
 
     /// Everything after the current track in shuffled order (see [`super::shuffle`]).
     fn shuffle_upcoming(&mut self) {
-        let start = (self.index + 1).min(self.tracks.len());
+        // Guests' picks waiting next stay first, in their order.
+        let start = (self.index + 1).min(self.tracks.len()) + self.guest_picks_next();
         let mut upcoming = self.tracks.split_off(start);
         let now = crate::clock::unix_now();
         super::shuffle::shuffle(&mut upcoming, self.current(), self.heard.as_deref(), now, &mut fastrand::Rng::new());
@@ -182,6 +183,41 @@ impl Queue {
         let at = if self.tracks.is_empty() { 0 } else { self.index + 1 };
         self.tracks.splice(at..at, tracks);
         self.dirty = true;
+    }
+
+    /// How many guests' picks wait right after the track playing.
+    fn guest_picks_next(&self) -> usize {
+        self.tracks.iter().skip(self.index + 1).take_while(|t| t.guest.is_some()).count()
+    }
+
+    /// A guest's pick from the phone remote's party page: after the guests' picks
+    /// waiting right after the track playing, so they play in the order asked.
+    /// Where it went; None (nothing added) when it's already waiting.
+    pub fn add_guest(&mut self, track: Track) -> Option<usize> {
+        if self.tracks.is_empty() {
+            self.index = 0;
+            if let Some(order) = &mut self.unshuffled {
+                order.push(track.id.clone());
+            }
+            self.tracks.push(track);
+            self.dirty = true;
+            return Some(0);
+        }
+        let next = self.index + 1;
+        if self.tracks.iter().skip(next).any(|t| t.id == track.id) {
+            return None;
+        }
+        let ahead = self.guest_picks_next();
+        let at = next + ahead;
+        // Shuffled: in the order to go back to, as far after the track playing.
+        if let Some(order) = &mut self.unshuffled {
+            let current = &self.tracks[self.index].id;
+            let after = order.iter().position(|id| id == current).map_or(order.len(), |i| i + 1);
+            order.insert((after + ahead).min(order.len()), track.id.clone());
+        }
+        self.tracks.insert(at, track);
+        self.dirty = true;
+        Some(at)
     }
 
     /// Append tracks not already queued (Flow batches overlap) and not banned.
@@ -336,6 +372,39 @@ mod tests {
         q.enqueue(vec![t(3)]);
         assert_eq!(ids(&q), [1, 2, 3]);
         assert_eq!(q.current().map(number), Some(1));
+    }
+
+    #[test]
+    fn guests_picks_wait_in_the_order_asked_before_the_rest() {
+        let mut q = Queue::default();
+        assert_eq!(q.add_guest(guest(9)), Some(0), "an empty queue takes it");
+        assert_eq!((ids(&q), q.index()), (vec![9], 0));
+        let mut q = Queue::default();
+        q.replace((1..=4).map(t).collect(), 1);
+        assert_eq!(q.add_guest(guest(7)), Some(2));
+        assert_eq!(q.add_guest(guest(8)), Some(3));
+        assert_eq!(ids(&q), [1, 2, 7, 8, 3, 4], "after the one playing, then after the guests' picks");
+        assert_eq!(q.add_guest(guest(8)), None, "already waiting");
+        assert_eq!(q.add_guest(guest(3)), None, "already queued");
+        assert_eq!(q.add_guest(guest(1)), Some(4), "played already: may come again");
+        assert_eq!(ids(&q), [1, 2, 7, 8, 1, 3, 4]);
+        assert_eq!(q.current().map(number), Some(2));
+    }
+
+    fn guest(id: u64) -> Track {
+        Track { guest: Some(Arc::new(crate::model::Guest { id: "g".into(), name: "Ana".into() })), ..t(id) }
+    }
+
+    #[test]
+    fn guests_picks_keep_their_place_through_shuffle() {
+        let mut q = Queue::default();
+        q.replace((1..=20).map(t).collect(), 0);
+        q.add_guest(guest(30));
+        q.set_shuffle(true);
+        q.add_guest(guest(31));
+        assert_eq!(ids(&q)[..3], [1, 30, 31], "shuffling leaves them next");
+        q.set_shuffle(false);
+        assert_eq!(ids(&q)[..4], [1, 30, 31, 2], "and so does going back to the order");
     }
 
     #[test]

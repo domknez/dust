@@ -82,6 +82,12 @@ and *Connect a Navidrome server*.
   No app to install; add the page to the home screen. Only phones that scanned the
   code get in (it's kept in a cookie), and *Lock out phones* makes a new code. The
   page is plain HTTP, so use it on a network you trust (at home, not on open Wi-Fi)
+- **Party mode:** with the phone remote on, Settings → *Devices* → *Party mode* shows
+  a second QR code for guests. Their page shows what's playing and what's next, and
+  finds songs to add under their name, up to three waiting per phone; they go after
+  the guests' songs already waiting, ahead of the rest. Guests can't control playback;
+  their songs show their initial in Up next, and you remove any as usual. *Lock out
+  guests* makes a new code
 - **Seeking** on a waveform-style progress bar
 - **Lyrics:** the lyrics button in the player bar opens the playing track's lyrics as a
   page of their own (Back, `Esc` or the button again returns), with the queue still
