@@ -62,6 +62,11 @@ impl Log {
         Log { name, local: local.map(Path::to_path_buf), sync: sync.cloned() }
     }
 
+    /// Whether it's kept in a sync folder (rather than in the database alone).
+    pub fn syncing(&self) -> bool {
+        self.sync.is_some()
+    }
+
     /// The file this computer writes.
     fn own(&self) -> Option<PathBuf> {
         match &self.sync {

@@ -272,10 +272,10 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   what dust doesn't use (web streams, its other lines, its encoding); dust deletes only
   the playlists it made
 - **Lyrics:** a `.lrc` file named like the song (synced), else the lyrics tag
-- **Likes are kept by dust** (`likes-local.json` next to its settings): your music files
+- **Likes are kept by dust** (in `dust.db` next to its settings): your music files
   are never written to
 - **Quick to start, quick to seek:** tags are read once and kept in
-  `library-local.json` next to the settings; each start (and *Look for changes* in
+  `dust.db` next to the settings; each start (and *Look for changes* in
   Settings → *Account*) reads only files added or changed since. A folder that can't be
   read (a drive not plugged in) keeps its music as it was until it's back. Seeking jumps
   straight to the spot in any format
@@ -414,7 +414,10 @@ Choices are saved in `settings.conf` in your config directory
 (`~/Library/Application Support/dust` on macOS, `%APPDATA%\dust` on Windows,
 `~/.config/dust` on Linux).
 Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidrome.json`
-for the server) and comes back paused when dust starts.
+for the server) and comes back paused when dust starts. The play history, the local
+files' library and their likes are kept in `dust.db` (SQLite) in the same folder; the
+history there has every play. A sync folder never holds the database: computers share
+the history through one small file each in it, which dust adds to its database.
 
 dust keeps a log of playback and AirPlay events (tracks opened and how long that took,
 speaker connections, flushes, packet stats) for troubleshooting: Settings → About → **Show
@@ -544,7 +547,7 @@ src/
 │   ├── local_files.rs the music folders dialog, their scan in Settings
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
-│   ├── plays.rs       the play history (history.jsonl, next to the settings file)
+│   ├── plays.rs       the play history (in dust.db; synced through history-<computer>.jsonl)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)
 │   ├── palette.rs     the command palette (⌘K)
@@ -554,6 +557,7 @@ src/
 │   ├── views/         one file per screen or panel
 │   ├── widgets/       reusable painted components
 │   └── style/         palette, type scale, metrics, icons — all visual constants live here
+├── db.rs              dust.db (SQLite): opening it, its schema and migrations
 ├── credentials.rs     each source's login in one OS keychain item
 ├── settings.rs        settings file
 ├── musicbrainz.rs     artists' genres from MusicBrainz

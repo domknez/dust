@@ -1,21 +1,28 @@
-//! Play history: every track heard, from every source, one line per play in the
-//! `history` [`Log`] (this computer's `history.jsonl`, or every computer's file in a
-//! sync folder). The side panel's *history* tab shows the current source's, newest
-//! first, by day.
+//! Play history: every track heard, from every source, a row per play in
+//! [`dust.db`](crate::db), kept for good. With a sync folder each play also goes to
+//! this computer's file of the `history` [`Log`], and the other computers' files
+//! are added to the database as they change. The side panel's *history* tab shows
+//! the current source's, newest first, by day.
 
+use crate::db::Db;
 use crate::model::{Track, TrackId};
 use crate::player::saved::{decode_track, encode_track};
 use crate::player::{Flow, LastHeard, Played};
 use crate::ui::sync::Log;
+use rusqlite::{Connection, Row, params};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::path::Path;
 
-/// Plays kept, across sources and computers: about a year of listening, for
-/// shuffle, the new-to-you marks and release alerts.
+/// Plays kept in memory and in this computer's sync file: about a year of
+/// listening, for shuffle, the new-to-you marks and release alerts. The database
+/// keeps every one.
 pub const KEEP: usize = 15_000;
-/// This computer's file is rewritten with the last [`KEEP`] once it holds this many
-/// lines.
+/// This computer's sync file is rewritten with the last [`KEEP`] once it holds
+/// this many lines.
 const COMPACT_AT: usize = KEEP + 1000;
+/// The history's file before the database, in the settings folder.
+const OLD_FILE: &str = "history.jsonl";
 
 /// One track heard.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,11 +40,6 @@ pub struct Play {
 }
 
 impl Play {
-    /// What makes two plays the same one (in two files, or a backup).
-    fn identity(&self) -> (u64, &str, &TrackId) {
-        (self.at, &self.source, &self.track.id)
-    }
-
     pub fn new(played: Played) -> Self {
         Play {
             source: played.source,
@@ -55,7 +57,7 @@ impl Play {
             "at": self.at,
             "heard": self.heard_secs,
             "skipped": self.skipped,
-            "flow": self.flow.as_ref().map(|f| json!({ "mood": f.mood })),
+            "flow": self.flow.as_ref().map(flow_json),
             "track": slim(encode_track(&self.track)),
         })
     }
@@ -66,10 +68,53 @@ impl Play {
             at: v["at"].as_u64()?,
             heard_secs: v["heard"].as_u64().unwrap_or(0),
             skipped: v["skipped"].as_bool().unwrap_or(false),
-            flow: v["flow"].as_object().map(|f| Flow { mood: f.get("mood").and_then(Value::as_str).map(str::to_string) }),
+            flow: decode_flow(&v["flow"]),
             track: decode_track(&v["track"])?,
         })
     }
+
+    /// Add it to the database, unless it's there (the same play from another
+    /// file, or a backup). How many rows were added: 0 or 1.
+    fn insert(&self, conn: &Connection) -> rusqlite::Result<usize> {
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO plays (at, source, track_id, album_id, heard, skipped, flow, track)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?
+        .execute(params![
+            self.at as i64,
+            self.source,
+            self.track.id.as_str(),
+            self.track.album_id,
+            self.heard_secs as i64,
+            self.skipped,
+            self.flow.as_ref().map(|f| flow_json(f).to_string()),
+            slim(encode_track(&self.track)).to_string(),
+        ])
+    }
+
+    /// A row of `SELECT source, at, heard, skipped, flow, track`; None if its
+    /// track can't be read.
+    fn from_row(row: &Row) -> rusqlite::Result<Option<Self>> {
+        let flow: Option<String> = row.get(4)?;
+        let track: String = row.get(5)?;
+        let Some(track) = serde_json::from_str(&track).ok().and_then(|t| decode_track(&t)) else { return Ok(None) };
+        Ok(Some(Play {
+            source: row.get(0)?,
+            at: row.get::<_, i64>(1)?.max(0) as u64,
+            heard_secs: row.get::<_, i64>(2)?.max(0) as u64,
+            skipped: row.get(3)?,
+            flow: flow.and_then(|f| serde_json::from_str(&f).ok()).and_then(|f| decode_flow(&f)),
+            track,
+        }))
+    }
+}
+
+fn flow_json(flow: &Flow) -> Value {
+    json!({ "mood": flow.mood })
+}
+
+fn decode_flow(v: &Value) -> Option<Flow> {
+    v.as_object().map(|f| Flow { mood: f.get("mood").and_then(Value::as_str).map(str::to_string) })
 }
 
 /// A track as the history keeps it: without the Deezer stream token, which is most
@@ -81,17 +126,72 @@ fn slim(mut track: Value) -> Value {
     track
 }
 
-/// The plays kept, oldest first, and the log they're kept in.
-#[derive(Default)]
+/// The plays in log lines; unreadable ones are skipped.
+fn decode_lines(lines: &[String]) -> Vec<Play> {
+    lines.iter().filter_map(|l| serde_json::from_str(l).ok()).filter_map(|v| Play::decode(&v)).collect()
+}
+
+/// Add `plays` to the database in one go; how many weren't there.
+fn insert_all<'a>(db: &Db, plays: impl IntoIterator<Item = &'a Play>) -> rusqlite::Result<usize> {
+    db.with(|conn| {
+        let tx = conn.transaction()?;
+        let mut added = 0;
+        for play in plays {
+            added += play.insert(&tx)?;
+        }
+        tx.commit()?;
+        Ok(added)
+    })
+}
+
+/// The last [`KEEP`] plays, oldest first.
+fn latest(db: &Db) -> Vec<Play> {
+    let read = db.with(|conn| -> rusqlite::Result<Vec<Play>> {
+        let mut statement =
+            conn.prepare_cached("SELECT source, at, heard, skipped, flow, track FROM plays ORDER BY at DESC, id DESC LIMIT ?1")?;
+        let rows = statement.query_map([KEEP as i64], Play::from_row)?;
+        let mut plays: Vec<Play> = rows.filter_map(|r| r.transpose()).collect::<rusqlite::Result<_>>()?;
+        plays.reverse();
+        Ok(plays)
+    });
+    read.unwrap_or_else(|e| {
+        log_warn!("could not read the play history: {e}");
+        Vec::new()
+    })
+}
+
+/// The plays in a backup's `history.jsonl` in `dir`.
+pub fn read_backup(dir: &Path) -> Vec<Play> {
+    decode_lines(&Log::new("history", Some(dir), None).read())
+}
+
+/// The history kept in `history.jsonl` before the database: added to it, and the
+/// file put aside.
+pub fn import_old(db: &Db, dir: &Path) {
+    if !dir.join(OLD_FILE).is_file() {
+        return;
+    }
+    let plays = read_backup(dir);
+    match insert_all(db, &plays) {
+        Ok(added) => {
+            log_info!("history: {added} plays moved into the database");
+            crate::db::move_aside(dir, OLD_FILE);
+        }
+        Err(e) => log_warn!("could not move the history into the database: {e}"),
+    }
+}
+
+/// The plays kept in memory, oldest first, and the log they're synced through.
 pub struct Plays {
     plays: Vec<Play>,
     /// The tracks and albums in `plays`, by source (a Deezer family member's apart).
     heard: HashMap<String, Heard>,
+    db: Db,
     log: Log,
-    /// Lines in this computer's file, to know when to compact it.
+    /// Lines in this computer's sync file, to know when to compact it.
     lines: usize,
-    /// A play that couldn't be written (the sync folder unreachable): the file is
-    /// written afresh before it is read again, so the play isn't lost.
+    /// A play that couldn't be written to the sync file (the folder unreachable):
+    /// the file is written afresh before it is read again, so the play isn't lost.
     unsaved: bool,
     /// Goes up with every change, so views can keep what they work out from the
     /// plays until it does.
@@ -99,24 +199,23 @@ pub struct Plays {
 }
 
 impl Plays {
-    /// The history in `log`, every computer's merged; unreadable lines are skipped.
-    pub fn load(log: Log) -> Self {
-        let mut plays: Vec<Play> =
-            log.read().iter().filter_map(|l| serde_json::from_str(l).ok()).filter_map(|v| Play::decode(&v)).collect();
-        plays.sort_by_key(|p| p.at);
-        // The same play in two files (a computer's file rewritten with all of them).
-        plays.dedup_by(|a, b| a.identity() == b.identity());
-        if plays.len() > KEEP {
-            plays.drain(..plays.len() - KEEP);
+    /// The history in `db`, with what the other computers' sync files add.
+    pub fn load(db: Db, log: Log) -> Self {
+        if log.syncing()
+            && let Err(e) = insert_all(&db, &decode_lines(&log.read()))
+        {
+            log_warn!("could not add the synced plays: {e}");
         }
-        let lines = log.own_lines();
+        let plays = latest(&db);
+        let lines = if log.syncing() { log.own_lines() } else { 0 };
         let mut heard = HashMap::<String, Heard>::new();
         plays.iter().for_each(|p| heard.entry(p.source.clone()).or_default().add(p));
-        Plays { plays, heard, log, lines, unsaved: false, revision: 0 }
+        Plays { plays, heard, db, log, lines, unsaved: false, revision: 0 }
     }
 
-    /// Read the log again (another computer added to it). Plays not yet written
-    /// are written first; while they can't be, what's here is kept as it is.
+    /// Read the history again (another computer added to it). Plays not yet
+    /// written to the sync file are written first; while they can't be, what's
+    /// here is kept as it is.
     pub fn reload(&mut self) {
         if self.unsaved {
             self.rewrite();
@@ -124,26 +223,37 @@ impl Plays {
                 return;
             }
         }
+        self.reread();
+    }
+
+    fn reread(&mut self) {
         let revision = self.revision + 1;
-        *self = Plays::load(std::mem::take(&mut self.log));
+        *self = Plays::load(self.db.clone(), std::mem::take(&mut self.log));
         self.revision = revision;
     }
 
-    /// Keep the history in `log` from now on, starting it with what's kept here.
+    /// Sync the history through `log` from now on (or stop syncing it), starting
+    /// its file with what's kept here.
     pub fn move_to(&mut self, log: Log) {
         self.log = log;
         self.rewrite();
         self.reload();
     }
 
-    /// Keep `play` and add it to the log.
+    /// Keep `play`.
     pub fn record(&mut self, play: Play) {
         self.revision += 1;
+        if let Err(e) = self.db.with(|conn| play.insert(conn)) {
+            log_warn!("could not keep a play: {e}");
+        }
         let line = play.encode().to_string();
         self.heard.entry(play.source.clone()).or_default().add(&play);
         let at = self.plays.partition_point(|p| p.at <= play.at);
         self.plays.insert(at, play);
         self.keep_latest();
+        if !self.log.syncing() {
+            return;
+        }
         if self.unsaved || self.lines + 1 >= COMPACT_AT {
             self.rewrite();
         } else if self.log.append(&line) {
@@ -164,13 +274,17 @@ impl Plays {
         }
     }
 
-    /// The history as the log's lines, oldest first.
+    /// The plays kept, as log lines, oldest first.
     pub fn lines(&self) -> Vec<String> {
         self.plays.iter().map(|p| p.encode().to_string()).collect()
     }
 
-    /// Write this computer's file afresh with what's kept.
+    /// Write this computer's sync file afresh with what's kept.
     fn rewrite(&mut self) {
+        if !self.log.syncing() {
+            self.unsaved = false;
+            return;
+        }
         self.unsaved = !self.log.rewrite(&self.lines());
         if !self.unsaved {
             self.lines = self.plays.len();
@@ -216,19 +330,16 @@ impl Plays {
     }
 
     /// Add the plays of a backup that aren't here.
-    pub fn restore(&mut self, backup: &Plays) {
-        let here: HashSet<(u64, &str, &TrackId)> = self.plays.iter().map(Play::identity).collect();
-        let missing: Vec<Play> = backup.plays.iter().filter(|b| !here.contains(&b.identity())).cloned().collect();
-        if missing.is_empty() {
-            return;
+    pub fn restore(&mut self, backup: &[Play]) {
+        match insert_all(&self.db, backup) {
+            Ok(0) => {}
+            Ok(_) => {
+                self.reread();
+                // Into the sync file too, for the other computers.
+                self.rewrite();
+            }
+            Err(e) => log_warn!("could not restore the plays: {e}"),
         }
-        self.revision += 1;
-        missing.iter().for_each(|p| self.heard.entry(p.source.clone()).or_default().add(p));
-        self.plays.extend(missing);
-        self.plays.sort_by_key(|p| p.at);
-        self.keep_latest();
-        // One write for them all.
-        self.rewrite();
     }
 }
 
@@ -347,18 +458,30 @@ mod tests {
         Log::new("history", Some(dir), None)
     }
 
+    /// A computer syncing through `root`, with its own database.
+    fn computer(root: &Path, device: &str) -> Plays {
+        use crate::ui::sync::SyncDir;
+        Plays::load(Db::open(&root.join(device)), Log::new("history", Some(&root.join(device)), Some(&SyncDir::new(root, device))))
+    }
+
+    fn rows(db: &Db) -> i64 {
+        db.with(|c| c.query_row("SELECT count(*) FROM plays", [], |r| r.get(0))).unwrap()
+    }
+
     #[test]
     fn plays_survive_a_restart() {
         let dir = dir("restart");
-        let mut plays = Plays::load(log(&dir));
+        let mut plays = Plays::load(Db::open(&dir), log(&dir));
         plays.record(play("deezer", 1));
         let mut flow = play("deezer", 2);
         flow.flow = Some(Flow { mood: Some("chill".into()) });
         plays.record(flow.clone());
         plays.record(play("navidrome", 3));
-        let again = Plays::load(log(&dir));
+        drop(plays);
+        let again = Plays::load(Db::open(&dir), log(&dir));
         assert_eq!(again.of("deezer").cloned().collect::<Vec<_>>(), [flow, play("deezer", 1)], "newest first, this source's");
         assert_eq!(again.of("navidrome").count(), 1);
+        assert!(!dir.join(OLD_FILE).exists(), "no file besides the database when not syncing");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -370,33 +493,46 @@ mod tests {
         assert!(!line.contains("a-long-token"));
         let back = Play::decode(&serde_json::from_str(&line).unwrap()).unwrap();
         assert_eq!(back.track.origin, Origin::Deezer(DeezerSong { token: String::new(), fallback: None }));
+        let db = Db::memory();
+        Plays::load(db.clone(), Log::default()).record(heard);
+        let kept: String = db.with(|c| c.query_row("SELECT track FROM plays", [], |r| r.get(0))).unwrap();
+        assert!(!kept.contains("a-long-token"));
     }
 
     #[test]
-    fn only_the_last_plays_are_kept() {
-        let dir = dir("keep");
-        let mut plays = Plays::load(log(&dir));
-        for id in 0..(COMPACT_AT as u64 + 5) {
+    fn the_database_keeps_every_play_and_memory_the_last() {
+        let db = Db::memory();
+        let mut plays = Plays::load(db.clone(), Log::default());
+        for id in 0..(KEEP as u64 + 5) {
             plays.record(play("deezer", id));
         }
         assert_eq!(plays.of("deezer").count(), KEEP);
-        assert_eq!(plays.of("deezer").next().map(|p| p.track.id.clone()), Some(TrackId::from(COMPACT_AT as u64 + 4)));
+        assert_eq!(plays.of("deezer").next().map(|p| p.track.id.clone()), Some(TrackId::from(KEEP as u64 + 4)));
         assert!(!plays.has_heard("deezer", &TrackId::from(0)), "the oldest, dropped, isn't heard any more");
-        assert!(plays.has_heard("deezer", &TrackId::from(COMPACT_AT as u64 + 4)));
-        let lines = std::fs::read_to_string(dir.join("history.jsonl")).unwrap().lines().count();
+        assert!(plays.has_heard("deezer", &TrackId::from(KEEP as u64 + 4)));
+        assert_eq!(rows(&db), KEEP as i64 + 5, "every play is in the database");
+        assert_eq!(Plays::load(db, Log::default()).len(), KEEP);
+    }
+
+    #[test]
+    fn the_sync_file_is_compacted() {
+        let root = dir("compact");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut plays = computer(&root, "Air-0001");
+        for id in 0..(COMPACT_AT as u64 + 5) {
+            plays.record(play("deezer", id));
+        }
+        let lines = std::fs::read_to_string(root.join("dust/history-Air-0001.jsonl")).unwrap().lines().count();
         assert!(lines < COMPACT_AT, "the file was compacted, {lines} lines");
-        assert_eq!(Plays::load(log(&dir)).of("deezer").count(), KEEP);
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn every_computers_plays_are_merged_once() {
-        use crate::ui::sync::SyncDir;
         let root = dir("two");
         std::fs::create_dir_all(&root).unwrap();
-        let on = |device: &str| Log::new("history", Some(&root.join(device)), Some(&SyncDir::new(&root, device)));
-        let mut air = Plays::load(on("Air-0001"));
-        let mut imac = Plays::load(on("iMac-0002"));
+        let mut air = computer(&root, "Air-0001");
+        let mut imac = computer(&root, "iMac-0002");
         air.record(play("deezer", 3));
         imac.record(play("deezer", 1));
         imac.record(play("deezer", 5));
@@ -406,6 +542,7 @@ mod tests {
         air.rewrite();
         imac.reload();
         assert_eq!(imac.len(), 3, "a play in two files is one play");
+        assert_eq!(rows(&imac.db), 3);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -413,42 +550,50 @@ mod tests {
     fn plays_made_while_the_sync_folder_is_away_are_kept() {
         use crate::ui::sync::SyncDir;
         let root = dir("away");
-        let mut plays = Plays::load(Log::new("history", None, Some(&SyncDir::new(&root, "Air-0001"))));
+        let log = Log::new("history", None, Some(&SyncDir::new(&root, "Air-0001")));
+        let mut plays = Plays::load(Db::memory(), log.clone());
         plays.record(play("deezer", 1));
         plays.reload();
         assert_eq!(plays.len(), 1, "a reload while it can't be written keeps it");
         std::fs::create_dir_all(&root).unwrap();
         plays.reload();
         assert_eq!(plays.len(), 1, "and writes it once the folder is back");
-        assert_eq!(Plays::load(plays.log().clone()).len(), 1);
+        assert_eq!(Plays::load(Db::memory(), log).len(), 1, "another computer gets it");
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_backup_brings_back_the_plays_missing() {
         let dir = dir("restore");
-        let mut backup = Plays::load(log(&dir.join("backup")));
-        for id in [1, 2, 3] {
-            backup.record(play("deezer", id));
-        }
-        let mut plays = Plays::load(log(&dir));
+        let backup: Vec<Play> = [1, 2, 3].into_iter().map(|id| play("deezer", id)).collect();
+        crate::ui::sync::write_lines(
+            &dir.join("backup").join("history.jsonl"),
+            &backup.iter().map(|p| p.encode().to_string()).collect::<Vec<_>>(),
+        );
+        let db = Db::memory();
+        let mut plays = Plays::load(db.clone(), log(&dir));
         plays.record(play("deezer", 2));
         let before = plays.revision();
-        plays.restore(&backup);
+        plays.restore(&read_backup(&dir.join("backup")));
         let ids: Vec<_> = plays.oldest_first("deezer").iter().map(|p| p.track.id.to_string()).collect();
         assert_eq!(ids, ["1", "2", "3"], "each once, in time order");
         assert!(plays.revision() > before && plays.has_heard("deezer", &TrackId::from(3)));
-        assert_eq!(Plays::load(log(&dir)).len(), 3, "and written");
+        assert_eq!(rows(&db), 3, "and kept");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn unreadable_lines_are_skipped() {
-        let dir = dir("broken");
+    fn the_old_history_file_moves_into_the_database() {
+        let dir = dir("old");
         std::fs::create_dir_all(&dir).unwrap();
         let good = play("deezer", 1).encode().to_string();
-        std::fs::write(dir.join("history.jsonl"), format!("not json\n{good}\n{{\"source\":\"deezer\"}}\n")).unwrap();
-        assert_eq!(Plays::load(log(&dir)).of("deezer").count(), 1);
+        std::fs::write(dir.join(OLD_FILE), format!("not json\n{good}\n{{\"source\":\"deezer\"}}\n")).unwrap();
+        let db = Db::memory();
+        import_old(&db, &dir);
+        assert_eq!(rows(&db), 1, "unreadable lines skipped");
+        assert!(!dir.join(OLD_FILE).exists() && dir.join(crate::db::BEFORE_DIR).join(OLD_FILE).exists(), "the file put aside");
+        import_old(&db, &dir);
+        assert_eq!(Plays::load(db, log(&dir)).of("deezer").count(), 1, "once");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

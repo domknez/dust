@@ -46,7 +46,7 @@ impl App {
         if folders.is_empty() {
             return;
         }
-        let source = Local::open(folders);
+        let source = Local::open(folders, self.db.clone());
         self.sources.local.source = Some(source.clone());
         self.source_ready(Arc::new(source));
     }
@@ -70,7 +70,7 @@ impl App {
         if let Some(old) = &self.sources.local.source {
             old.stop();
         }
-        let source = Local::open(folders);
+        let source = Local::open(folders, self.db.clone());
         self.sources.local = LocalFiles { source: Some(source.clone()), ..Default::default() };
         let shared: Shared = Arc::new(source);
         self.sources.add(shared.clone());

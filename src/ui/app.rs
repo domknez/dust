@@ -20,6 +20,7 @@ use super::toasts::Toasts;
 use super::tray::Tray;
 use super::updates::Updates;
 use crate::credentials;
+use crate::db::Db;
 use crate::deezer::{self, Deezer};
 use crate::model::{Error, Link, Quality, Track};
 use crate::output::airplay::Discovery;
@@ -116,6 +117,8 @@ pub struct App {
     pub(super) jobs: Jobs,
     /// Where each source's queue is saved between runs.
     pub(super) queues: QueueFiles,
+    /// `dust.db`: the play history, the local library and local likes.
+    pub(super) db: Db,
     /// The music source in use.
     pub(super) client: Option<Shared>,
     /// The logged-in sources.
@@ -251,7 +254,12 @@ impl App {
         player.send(Cmd::Eq(prefs.eq_on.then_some(prefs.eq)));
         player.send(Cmd::Speed(prefs.podcast_speed));
         let sync_dir = prefs.sync_folder.as_ref().filter(|_| !prefs.device.is_empty()).map(|f| SyncDir::new(f, &prefs.device));
-        let plays = Plays::load(Log::new("history", queues.dir(), sync_dir.as_ref()));
+        let db = queues.dir().map_or_else(Db::memory, Db::open);
+        if let Some(dir) = queues.dir() {
+            super::plays::import_old(&db, dir);
+            crate::local::import_old(&db, dir);
+        }
+        let plays = Plays::load(db.clone(), Log::new("history", queues.dir(), sync_dir.as_ref()));
         let store = Crate::load(Log::new("crate", queues.dir(), sync_dir.as_ref()));
         let episodes = super::episodes::Episodes::load(queues.dir().map(std::path::Path::to_path_buf));
         let starts = episodes.starts();
@@ -262,6 +270,7 @@ impl App {
             player,
             jobs,
             queues,
+            db,
             client: None,
             sources: Sources::new(),
             login: Login::default(),
@@ -1166,6 +1175,8 @@ mod tests {
         t.app.tick(&t.ctx);
         assert_eq!(t.queues().load(crate::deezer::ID.queue_file).map(|s| ids(&s.tracks)), Some(vec![1, 2]), "the queue is saved");
         assert_eq!(t.app.plays.len(), 1, "and the play kept");
+        let kept: i64 = t.app.db.with(|c| c.query_row("SELECT count(*) FROM plays", [], |r| r.get(0))).unwrap();
+        assert_eq!(kept, 1, "in dust.db");
     }
 
     #[test]

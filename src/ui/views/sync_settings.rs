@@ -7,7 +7,7 @@ use crate::ui::app::App;
 use crate::ui::crate_store::{Crate, Entry, Thing};
 use crate::ui::files::{self, expand_home};
 use crate::ui::format::{self, thousands};
-use crate::ui::plays::{Plays, when};
+use crate::ui::plays::{self, when};
 use crate::ui::style::icons::Icon;
 use crate::ui::style::{colors, typography as ty};
 use crate::ui::sync::{self, Log, SyncDir, SyncState};
@@ -130,7 +130,7 @@ impl App {
     /// from the history; what's there now is backed up first.
     pub(in crate::ui) fn restore_backup(&mut self, ctx: &egui::Context, dir: PathBuf) {
         let backup_crate = Crate::load(Log::new("crate", Some(&dir), None));
-        let backup_plays = Plays::load(Log::new("history", Some(&dir), None));
+        let backup_plays = plays::read_backup(&dir);
         let now = jiff::Zoned::now().strftime("%Y-%m-%d before restoring %H.%M").to_string();
         let saved = self.crates.store.log().backups_dir().is_some_and(|root| self.write_backup(&root.join(now)));
         if !saved {
@@ -354,7 +354,7 @@ mod tests {
         use crate::player::Cmd;
         use crate::ui::plays::{Play, Plays};
         let root = std::env::temp_dir().join(format!("dust-sync-heard-{}", std::process::id()));
-        let mut other = Plays::load(Log::new("history", None, Some(&SyncDir::new(&root, "Other-0001"))));
+        let mut other = Plays::load(crate::db::Db::memory(), Log::new("history", None, Some(&SyncDir::new(&root, "Other-0001"))));
         std::fs::create_dir_all(&root).unwrap();
         let track = crate::model::Track::test(7);
         other.record(Play { source: "deezer".into(), at: 1_000, heard_secs: 200, skipped: false, flow: None, track: track.clone() });

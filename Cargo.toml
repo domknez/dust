@@ -45,6 +45,9 @@ tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 lofty = "0.26"
 # Local files: the system's folder picker (on Linux through the desktop portal).
 rfd = "0.18"
+# dust.db: the play history, the local library and local likes. SQLite is built in,
+# so no system copy is needed.
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
