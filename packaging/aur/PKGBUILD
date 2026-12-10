@@ -1,0 +1,29 @@
+# Maintainer: Domagoj Knez <domknez at users dot noreply dot github dot com>
+#
+# The AUR's dust-player-bin. The Release workflow fills in pkgver and the checksums
+# and pushes it to the AUR; the binary is installed as dust-player, since `dust` is
+# the disk usage tool's name.
+pkgname=dust-player-bin
+pkgver=0.44.0
+pkgrel=1
+pkgdesc="Lightweight desktop music player for Deezer and Navidrome, with AirPlay"
+arch=('x86_64' 'aarch64')
+url="https://github.com/domknez/dust"
+license=('MIT')
+depends=('alsa-lib' 'cairo' 'dbus' 'gdk-pixbuf2' 'glib2' 'gtk3' 'hicolor-icon-theme' 'libsoup3' 'libxkbcommon' 'webkit2gtk-4.1')
+provides=('dust-player')
+conflicts=('dust-player')
+options=('!strip' '!debug')
+source_x86_64=("https://github.com/domknez/dust/releases/download/v$pkgver/dust-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("https://github.com/domknez/dust/releases/download/v$pkgver/dust-$pkgver-linux-aarch64.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  cd "dust-$pkgver-linux-$CARCH"
+  install -Dm755 dust "$pkgdir/usr/bin/dust-player"
+  # The window's app id is "dust": the menu entry and icon keep that name.
+  sed 's/^Exec=dust$/Exec=dust-player/' dust.desktop | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/dust.desktop"
+  install -Dm644 dust.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/dust.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

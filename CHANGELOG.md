@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Install with a package manager: Homebrew (`brew install --cask domknez/tap/dust-player`),
+  winget (`winget install domknez.dust`) or the AUR (`dust-player-bin`)
+
 ## 0.44.0 (2026-12-09)
 
 - Windows: previous, play/pause and next buttons under dust's thumbnail when you

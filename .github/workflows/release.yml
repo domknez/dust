@@ -11,6 +11,11 @@ name: Release
 #   MACOS_CERTIFICATE           base64 of the "Developer ID Application" .p12
 #   MACOS_CERTIFICATE_PASSWORD  its export password
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  for notarization (app-specific password)
+#
+# After publishing, the package managers get the new version (each skipped without its secret):
+#   WINGET_TOKEN         classic token with public_repo: a pull request to microsoft/winget-pkgs
+#   AUR_SSH_PRIVATE_KEY  the AUR account's SSH key: dust-player-bin pushed to the AUR
+# The Homebrew cask (domknez/homebrew-tap) always installs the latest release and needs nothing.
 
 on:
   push:
@@ -173,6 +178,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # The Homebrew cask installs releases/latest/download/dust-macos.dmg.
+      - name: Versionless DMG
+        run: cp dist/dust-*-macos.dmg dist/dust-macos.dmg
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create release
@@ -183,3 +191,68 @@ jobs:
             --title "dust ${{ needs.version.outputs.version }}" \
             --notes-file .github/release-notes.md \
             --generate-notes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: dist/SHA256SUMS.txt
+
+  # The new version for winget, as a pull request to microsoft/winget-pkgs from the
+  # WINGET_TOKEN owner's fork (a classic token with public_repo). Skipped without it.
+  winget:
+    name: winget
+    needs: [version, release]
+    runs-on: windows-latest
+    steps:
+      - name: Token
+        id: token
+        shell: bash
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: echo "set=${WINGET_TOKEN:+yes}" >> "$GITHUB_OUTPUT"
+      - if: steps.token.outputs.set == 'yes'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: domknez.dust
+          version: ${{ needs.version.outputs.version }}
+          installers-regex: '-windows-x64\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  # The AUR's dust-player-bin at the new version, pushed with AUR_SSH_PRIVATE_KEY (the
+  # AUR account's key). Skipped without it.
+  aur:
+    name: AUR
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Key
+        id: key
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: echo "set=${AUR_SSH_PRIVATE_KEY:+yes}" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.set == 'yes'
+        uses: actions/checkout@v7
+      - if: steps.key.outputs.set == 'yes'
+        uses: actions/download-artifact@v8
+        with:
+          name: checksums
+      - name: PKGBUILD
+        if: steps.key.outputs.set == 'yes'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sum() { awk -v f="dust-$VERSION-linux-$1.tar.gz" '$2 == f { print $1 }' SHA256SUMS.txt; }
+          x86=$(sum x86_64); arm=$(sum aarch64)
+          [ -n "$x86" ] && [ -n "$arm" ] || { echo "checksums missing"; exit 1; }
+          sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^pkgrel=.*/pkgrel=1/" \
+            -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$x86')/" \
+            -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$arm')/" packaging/aur/PKGBUILD
+          cat packaging/aur/PKGBUILD
+      - if: steps.key.outputs.set == 'yes'
+        uses: KSXGitHub/github-actions-deploy-aur@v4
+        with:
+          pkgname: dust-player-bin
+          pkgbuild: packaging/aur/PKGBUILD
+          commit_username: domknez
+          commit_email: domknez@users.noreply.github.com
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: dust ${{ needs.version.outputs.version }}
