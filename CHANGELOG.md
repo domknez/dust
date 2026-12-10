@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.50.0 (2026-12-10)
+
 - The play history, the local files' library and their likes are kept in a database
   (`dust.db`, next to the settings). The history now keeps every play, not the last
   15 000, and a rescan of local files writes only what changed. The old files are
