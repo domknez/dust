@@ -259,8 +259,9 @@ You need Deezer Premium, a Navidrome / Subsonic server, or both.
 Or with a package manager (the package is called `dust-player`, as `dust` is the disk
 usage tool's name):
 
-- **Homebrew (macOS):** `brew install --cask domknez/tap/dust-player`. The same first
-  launch steps as above apply
+- **Homebrew (macOS):** `brew trust domknez/tap` once (Homebrew asks before using a
+  tap outside its own), then `brew install --cask domknez/tap/dust-player`. The same
+  first launch steps as above apply
 - **winget (Windows):** `winget install domknez.dust`; run it as `dust-player`
 - **AUR (Arch Linux):** `dust-player-bin`, e.g. `yay -S dust-player-bin`; run it as
   `dust-player`
