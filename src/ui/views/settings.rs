@@ -309,9 +309,7 @@ impl App {
             acts.push(Action::GlobalKeys(!on));
         }
         if let Some(error) = &self.global_keys_error {
-            let why =
-                if cfg!(target_os = "linux") { "They need an X11 session; Wayland doesn't let apps set them" } else { error.as_str() };
-            note(ui, &format!("They couldn't be set: {why}."));
+            note(ui, &format!("They couldn't be set: {error}."));
             return;
         }
         let Some(keys) = &self.global_keys else { return };

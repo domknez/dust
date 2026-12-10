@@ -23,6 +23,8 @@ pub enum GlobalKey {
 }
 
 /// The modifiers every global shortcut holds: ones apps rarely take together.
+/// Elsewhere than macOS they go with keys that type nothing, as Ctrl+Alt is AltGr
+/// on Windows: Ctrl+Alt+Shift+L would take Ł from a Polish keyboard.
 #[cfg(target_os = "macos")]
 const MODIFIERS: Modifiers = Modifiers::CONTROL.union(Modifiers::ALT).union(Modifiers::META);
 #[cfg(not(target_os = "macos"))]
@@ -31,25 +33,31 @@ const MODIFIERS: Modifiers = Modifiers::CONTROL.union(Modifiers::ALT).union(Modi
 impl GlobalKey {
     pub const ALL: [GlobalKey; 5] = [GlobalKey::Toggle, GlobalKey::Next, GlobalKey::Previous, GlobalKey::Love, GlobalKey::DontPlay];
 
-    /// The letter held with [`MODIFIERS`].
-    fn letter(self) -> char {
+    /// The key held with [`MODIFIERS`], and its name.
+    #[cfg(target_os = "macos")]
+    fn key(self) -> (Code, &'static str) {
         match self {
-            GlobalKey::Toggle => 'P',
-            GlobalKey::Next => 'N',
-            GlobalKey::Previous => 'B',
-            GlobalKey::Love => 'L',
-            GlobalKey::DontPlay => 'D',
+            GlobalKey::Toggle => (Code::KeyP, "P"),
+            GlobalKey::Next => (Code::KeyN, "N"),
+            GlobalKey::Previous => (Code::KeyB, "B"),
+            GlobalKey::Love => (Code::KeyL, "L"),
+            GlobalKey::DontPlay => (Code::KeyD, "D"),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn key(self) -> (Code, &'static str) {
+        match self {
+            GlobalKey::Toggle => (Code::Space, "Space"),
+            GlobalKey::Next => (Code::ArrowRight, "Right"),
+            GlobalKey::Previous => (Code::ArrowLeft, "Left"),
+            GlobalKey::Love => (Code::ArrowUp, "Up"),
+            GlobalKey::DontPlay => (Code::ArrowDown, "Down"),
         }
     }
 
     fn code(self) -> Code {
-        match self {
-            GlobalKey::Toggle => Code::KeyP,
-            GlobalKey::Next => Code::KeyN,
-            GlobalKey::Previous => Code::KeyB,
-            GlobalKey::Love => Code::KeyL,
-            GlobalKey::DontPlay => Code::KeyD,
-        }
+        self.key().0
     }
 
     fn hotkey(self) -> HotKey {
@@ -66,9 +74,10 @@ impl GlobalKey {
         }
     }
 
-    /// The keys as this platform writes them: "⌃⌥⌘P", "Ctrl+Alt+Shift+P".
+    /// The keys as this platform writes them: "⌃⌥⌘P", "Ctrl+Alt+Shift+Space".
     pub fn keys(self) -> String {
-        if cfg!(target_os = "macos") { format!("⌃⌥⌘{}", self.letter()) } else { format!("Ctrl+Alt+Shift+{}", self.letter()) }
+        let name = self.key().1;
+        if cfg!(target_os = "macos") { format!("⌃⌥⌘{name}") } else { format!("Ctrl+Alt+Shift+{name}") }
     }
 }
 
@@ -87,9 +96,16 @@ pub struct GlobalKeys {
 }
 
 impl GlobalKeys {
-    /// Register the shortcuts (on the main thread: macOS wants it there); Err
-    /// where there are none (Wayland, say).
+    /// Register the shortcuts (on the main thread: macOS wants it there); Err,
+    /// saying why, where there can be none.
     pub fn start(ctx: &egui::Context) -> Result<Self, String> {
+        // The library grabs keys on X11 only: under Wayland they'd look set and
+        // never fire (dust itself is a Wayland window there).
+        if cfg!(target_os = "linux")
+            && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland"))
+        {
+            return Err("they need an X11 session; Wayland doesn't let apps set them".into());
+        }
         let manager = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
         let (tx, pressed) = channel();
         *SINK.lock().unwrap_or_else(PoisonError::into_inner) = Some((tx, ctx.clone()));
@@ -114,7 +130,7 @@ impl GlobalKeys {
             }
         }
         if registered.is_empty() {
-            return Err("none of the shortcuts could be set".into());
+            return Err("other apps have all of these keys".into());
         }
         Ok(Self { manager, registered, taken, pressed })
     }
@@ -161,9 +177,11 @@ impl App {
         self.apply_global_keys(ctx);
     }
 
-    /// The shortcuts pressed since the last frame, done.
-    pub(super) fn global_keys_tick(&mut self, ctx: &egui::Context, st: &Status) {
+    /// The shortcuts pressed since the last frame, done; dropped when no one is
+    /// logged in (`st` None), so they don't all happen once someone is.
+    pub(super) fn global_keys_tick(&mut self, ctx: &egui::Context, st: Option<&Status>) {
         let pressed = self.global_keys.as_ref().map(GlobalKeys::pressed).unwrap_or_default();
+        let Some(st) = st else { return };
         for key in pressed {
             self.global_key(ctx, key, st);
         }
@@ -195,10 +213,9 @@ impl App {
         }
     }
 
-    /// What a shortcut did to `track`: a toast, and a notification while dust is
-    /// out of sight (where they can show).
+    /// What a shortcut did to `track`, told while dust is out of sight (where
+    /// notifications can show); in sight, the like's or ban's own toast tells it.
     fn tell(&mut self, ctx: &egui::Context, what: &str, track: &Track) {
-        self.toasts.info(ctx, format!("{what} {}", track.title));
         let out_of_sight = ctx.input(|i| notify::out_of_sight(i.viewport(), i.focused, self.mini_player.is_some()));
         if out_of_sight && notify::available() {
             notify::show(Notice { title: what.to_string(), body: format!("{} — {}", track.title, track.artist) });
@@ -234,6 +251,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), GlobalKey::ALL.len());
         let keys = GlobalKey::Love.keys();
-        assert!(keys.ends_with('L') && (keys.starts_with('⌃') || keys.starts_with("Ctrl+Alt+Shift+")), "{keys}");
+        let expected = if cfg!(target_os = "macos") { "⌃⌥⌘L" } else { "Ctrl+Alt+Shift+Up" };
+        assert_eq!(keys, expected);
     }
 }

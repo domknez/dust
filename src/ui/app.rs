@@ -777,6 +777,7 @@ impl App {
         self.poll_loads(ctx);
         self.updates.poll(ctx);
         if self.client.is_none() {
+            self.global_keys_tick(ctx, None);
             return;
         }
         self.record_plays();
@@ -798,7 +799,7 @@ impl App {
         }
         self.notify_new_track(ctx, &st);
         self.remote_tick(ctx, &st);
-        self.global_keys_tick(ctx, &st);
+        self.global_keys_tick(ctx, Some(&st));
         // Also in the mini player, so an error doesn't show late, once back.
         self.toasts.player_error(ctx, st.error.as_deref());
         self.status = Some(st);
