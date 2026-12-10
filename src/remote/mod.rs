@@ -93,9 +93,46 @@ struct Shared {
     /// The source guests search; None without one.
     source: Mutex<Option<crate::source::Shared>>,
     /// Songs searches found, by id: what guests may add.
-    found: Mutex<HashMap<TrackId, Track>>,
+    found: Mutex<Found>,
     /// Held while a search runs: one at a time, whoever asks.
     searching: Mutex<()>,
+    /// Guests' picks sent to the player lately, held while one is checked and sent.
+    picks: Mutex<Vec<Pick>>,
+}
+
+/// Songs searches found, the latest and the ones before: what's on a guest's
+/// screen stays addable for a while after others searched.
+#[derive(Default)]
+struct Found {
+    latest: HashMap<TrackId, Track>,
+    before: HashMap<TrackId, Track>,
+}
+
+/// Songs kept per generation of [`Found`].
+const FOUND_KEPT: usize = 1000;
+
+impl Found {
+    fn get(&self, id: &TrackId) -> Option<&Track> {
+        self.latest.get(id).or_else(|| self.before.get(id))
+    }
+
+    fn keep(&mut self, tracks: impl IntoIterator<Item = Track>) {
+        if self.latest.len() >= FOUND_KEPT {
+            self.before = std::mem::take(&mut self.latest);
+        }
+        self.latest.extend(tracks.into_iter().map(|t| (t.id.clone(), t)));
+    }
+
+    fn clear(&mut self) {
+        *self = Found::default();
+    }
+}
+
+/// A guest's pick sent to the player: the song, whose, and when.
+struct Pick {
+    track: TrackId,
+    guest: String,
+    at: Instant,
 }
 
 /// A cover fetched for the page: where from, and the image and its type.
@@ -158,6 +195,7 @@ impl Remote {
             source: Mutex::default(),
             found: Mutex::default(),
             searching: Mutex::new(()),
+            picks: Mutex::default(),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -345,26 +383,38 @@ mod tests {
         assert!(get(port, "GET /?g=p4rty HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 403"), "party mode is off");
         remote.set_guest_key(Some("p4rty".into()));
         let welcome = get(port, "GET /?g=p4rty HTTP/1.1\r\n\r\n");
-        assert!(welcome.contains("Set-Cookie: dust_guest=p4rty;"), "{welcome}");
-        let guest = |request: &str, body: &str| {
-            let head = format!("{request} HTTP/1.1\r\nCookie: dust_guest=p4rty\r\nX-Dust: 1\r\nContent-Length: {}\r\n\r\n", body.len());
+        assert!(welcome.contains("Set-Cookie: dust_guest=p4rty;") && welcome.contains("Set-Cookie: dust_guest_id="), "{welcome}");
+        let as_guest = |id: &str, request: &str, body: &str| {
+            let head = format!(
+                "{request} HTTP/1.1\r\nCookie: dust_guest=p4rty; dust_guest_id={id}\r\nX-Dust: 1\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
             get(port, &(head + body))
         };
+        let guest = |request: &str, body: &str| as_guest("g1", request, body);
         assert!(guest("GET /", "").contains("dust · party"));
-        assert!(guest("GET /api/state", "").starts_with("HTTP/1.1 200"));
+        let state = guest("GET /api/state", "");
+        assert!(state.starts_with("HTTP/1.1 200") && !state.contains("volume"), "what's playing and next only: {state}");
         assert!(guest("POST /api/cmd", r#"{"do":"next"}"#).starts_with("HTTP/1.1 404"), "no control");
         assert!(guest("GET /api/search?q=", "").starts_with("HTTP/1.1 400"));
         assert!(guest("GET /api/search?q=x", "").starts_with("HTTP/1.1 503"), "no source");
         let add = r#"{"id":"7","name":"Ana"}"#;
         assert!(guest("POST /api/add", add).starts_with("HTTP/1.1 404"), "not found by a search");
-        remote.shared.found.lock().unwrap().insert(TrackId::from(7), Track::test(7));
+        remote.shared.found.lock().unwrap().keep((7..=10).map(Track::test));
         assert!(guest("POST /api/add", add).starts_with("HTTP/1.1 204"));
+        assert!(as_guest("g2", "POST /api/add", add).starts_with("HTTP/1.1 409"), "on its way already");
+        for id in [8, 9] {
+            assert!(guest("POST /api/add", &format!(r#"{{"id":"{id}","name":"Ana"}}"#)).starts_with("HTTP/1.1 204"));
+        }
+        let fourth = r#"{"id":"10","name":"Someone else"}"#;
+        assert!(guest("POST /api/add", fourth).starts_with("HTTP/1.1 409"), "three waiting, whatever the name");
+        assert!(as_guest("g2", "POST /api/add", fourth).starts_with("HTTP/1.1 204"), "another phone's own three");
         let picked = commands.try_iter().find_map(|c| match c {
-            crate::player::Cmd::GuestPick(t) => Some((t.id.clone(), t.guest.clone())),
+            crate::player::Cmd::GuestPick(t) => t.guest.as_ref().map(|g| (t.id.clone(), g.id.clone(), g.name.clone())),
             _ => None,
         });
-        assert_eq!(picked, Some((TrackId::from(7), Some("Ana".into()))));
-        assert_eq!(remote.requests(), [Request::GuestAdded { guest: "Ana".into(), title: "Song 7 · A".into() }]);
+        assert_eq!(picked, Some((TrackId::from(7), "g1".into(), "Ana".into())));
+        assert_eq!(remote.requests()[0], Request::GuestAdded { guest: "Ana".into(), title: "Song 7 · A".into() });
         remote.set_guest_key(None);
         assert!(guest("GET /api/state", "").starts_with("HTTP/1.1 403"), "out once it's off");
     }

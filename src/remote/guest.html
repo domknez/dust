@@ -163,6 +163,7 @@ $("find").onsubmit = async e => {
   try {
     const r = await fetch("/api/search?q=" + encodeURIComponent(q), { cache: "no-store" });
     if (r.status === 403) { location.reload(); return; }
+    if (r.status === 429) { results.innerHTML = '<div class="empty"></div>'; results.firstChild.textContent = await r.text(); return; }
     if (!r.ok) throw new Error(r.status);
     const { tracks } = await r.json();
     results.replaceChildren();
@@ -191,7 +192,7 @@ async function add(track, button) {
       body: JSON.stringify({ id: track.id, name }),
     });
     if (r.status === 403) { location.reload(); return; }
-    if (r.status === 409) { say(await r.text(), true); return; }
+    if (r.status === 409 || r.status === 404) { say(await r.text(), true); return; }
     if (!r.ok) throw new Error(r.status);
     button.classList.add("done");
     button.innerHTML = CHECK;

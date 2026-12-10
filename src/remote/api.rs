@@ -45,7 +45,7 @@ pub fn state(status: &Status, view: &View) -> Value {
         .enumerate()
         .skip(status.index + 1)
         .take(UPCOMING)
-        .map(|(index, t)| json!({ "index": index, "title": t.title, "artist": t.artist, "guest": t.guest.as_deref() }))
+        .map(|(index, t)| json!({ "index": index, "title": t.title, "artist": t.artist, "guest": t.guest.as_ref().map(|g| &g.name) }))
         .collect();
     let moods: Vec<Value> = view.moods.iter().map(|(title, tuning)| json!({ "title": title, "tuning": tuning })).collect();
     json!({
@@ -62,6 +62,26 @@ pub fn state(status: &Status, view: &View) -> Value {
         "can": { "like": view.can_like, "ban": view.can_ban },
         "error": status.error,
     })
+}
+
+/// What a guest's page shows: the track playing and what's next, no more.
+pub fn guest_state(status: &Status, view: &View) -> Value {
+    let track = status.track.as_ref().map(|t| {
+        let known = view.track.as_ref() == Some(&t.id);
+        json!({
+            "title": t.title,
+            "artist": t.artist,
+            "cover": (!known || view.cover.is_some()).then(|| format!("/api/cover?t={}", t.id.as_str())),
+        })
+    });
+    let upcoming: Vec<Value> = status
+        .queue
+        .iter()
+        .skip(status.index + 1)
+        .take(UPCOMING)
+        .map(|t| json!({ "title": t.title, "artist": t.artist, "guest": t.guest.as_ref().map(|g| &g.name) }))
+        .collect();
+    json!({ "track": track, "upcoming": upcoming })
 }
 
 /// What a search found that a guest may add: songs that play now.
@@ -83,20 +103,27 @@ pub fn found_json(tracks: &[&Track]) -> Value {
 pub fn guest_pick(body: &[u8]) -> Option<(TrackId, String)> {
     let v: Value = serde_json::from_slice(body).ok()?;
     let id = v["id"].as_str().filter(|id| !id.is_empty()).map(TrackId::new)?;
-    let name: String = v["name"].as_str()?.chars().filter(|c| !c.is_control()).collect();
+    let name: String = v["name"].as_str()?.chars().filter(|&c| !c.is_control() && !invisible(c)).collect();
     let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(GUEST_NAME).collect();
-    (!name.is_empty()).then_some((id, name))
+    name.chars().any(char::is_alphanumeric).then_some((id, name))
+}
+
+/// Characters that show nothing or turn text around (zero-width, direction marks).
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Why a guest's pick isn't added, if it isn't: it's waiting already, or they
-/// have as many waiting as they may.
-pub fn refuse_pick(status: &Status, id: &TrackId, guest: &str) -> Option<&'static str> {
+/// have as many waiting as they may. `sent`: picks on their way to the player,
+/// not yet in `status` (the song, and whose).
+pub fn refuse_pick(status: &Status, sent: &[(TrackId, String)], id: &TrackId, guest: &str) -> Option<String> {
     let upcoming = || status.queue.iter().skip(status.index + 1);
-    if upcoming().any(|t| t.id == *id) {
-        return Some("It's in the queue already");
+    if upcoming().any(|t| t.id == *id) || sent.iter().any(|(sent, _)| sent == id) {
+        return Some("It's in the queue already".into());
     }
-    let waiting = upcoming().filter(|t| t.guest.as_deref() == Some(guest)).count();
-    (waiting >= GUEST_WAITING).then_some("You have 3 songs waiting; add more once one has played")
+    let waiting =
+        upcoming().filter(|t| t.guest.as_ref().is_some_and(|g| g.id == guest)).count() + sent.iter().filter(|(_, g)| g == guest).count();
+    (waiting >= GUEST_WAITING).then(|| format!("You have {GUEST_WAITING} songs waiting; add more once one has played"))
 }
 
 /// What a command asks for: the player's to do, or the app's.
@@ -157,7 +184,8 @@ mod tests {
     #[test]
     fn a_guests_pick_needs_a_song_and_a_tidy_name() {
         let pick = |text: &str| guest_pick(text.as_bytes());
-        assert_eq!(pick(r#"{"id":"7","name":"  Ana \n Marija  "}"#), Some((TrackId::from(7), "Ana Marija".into())));
+        assert_eq!(pick(r#"{"id":"7","name":"  Ana \n Marija\u200b  "}"#), Some((TrackId::from(7), "Ana Marija".into())));
+        assert!(pick(r#"{"id":"7","name":"\u200b\u202e"}"#).is_none(), "nothing to see");
         assert_eq!(pick(&format!(r#"{{"id":"7","name":"{}"}}"#, "x".repeat(40))).map(|(_, n)| n.len()), Some(GUEST_NAME));
         for bad in [r#"{"id":"7","name":" "}"#, r#"{"id":"","name":"Ana"}"#, r#"{"name":"Ana"}"#, "nope"] {
             assert!(pick(bad).is_none(), "{bad}");
@@ -166,18 +194,22 @@ mod tests {
 
     #[test]
     fn guests_wait_their_turn_a_few_songs_each() {
-        let by = |id, guest: Option<&str>| Track { guest: guest.map(Into::into), ..Track::test(id) };
+        let by = |id, guest: Option<&str>| Track {
+            guest: guest.map(|g| Arc::new(crate::model::Guest { id: g.into(), name: format!("{g}'s name") })),
+            ..Track::test(id)
+        };
         let queue = vec![by(1, Some("Ana")), by(2, None), by(3, Some("Ana")), by(4, Some("Ana")), by(5, Some("Ivo"))];
         let status = Status { track: Some(queue[1].clone()), index: 1, queue: Arc::new(queue), ..Default::default() };
-        assert!(refuse_pick(&status, &TrackId::from(5), "Ivo").is_some(), "waiting already");
-        assert_eq!(refuse_pick(&status, &TrackId::from(1), "Ivo"), None, "played already: may come again");
-        assert_eq!(refuse_pick(&status, &TrackId::from(9), "Ana"), None, "two of hers wait; the one played doesn't count");
-        let full = Status { index: 0, ..status };
-        assert!(refuse_pick(&full, &TrackId::from(9), "Ana").is_none(), "her first one is playing");
+        assert!(refuse_pick(&status, &[], &TrackId::from(5), "Ivo").is_some(), "waiting already");
+        assert_eq!(refuse_pick(&status, &[], &TrackId::from(1), "Ivo"), None, "played already: may come again");
+        assert_eq!(refuse_pick(&status, &[], &TrackId::from(9), "Ana"), None, "two of hers wait; the one played doesn't count");
+        let sent = [(TrackId::from(8), "Ana".to_string())];
+        assert!(refuse_pick(&status, &sent, &TrackId::from(9), "Ana").is_some(), "the third is on its way");
+        assert!(refuse_pick(&status, &sent, &TrackId::from(8), "Ivo").is_some(), "on its way: in the queue already");
         let queue = vec![by(1, None), by(2, Some("Ana")), by(3, Some("Ana")), by(4, Some("Ana"))];
         let status = Status { index: 0, queue: Arc::new(queue), ..Default::default() };
-        assert!(refuse_pick(&status, &TrackId::from(9), "Ana").is_some(), "three waiting");
-        assert!(refuse_pick(&status, &TrackId::from(9), "Ivo").is_none());
+        assert!(refuse_pick(&status, &[], &TrackId::from(9), "Ana").is_some(), "three waiting");
+        assert!(refuse_pick(&status, &[], &TrackId::from(9), "Ivo").is_none());
     }
 
     #[test]

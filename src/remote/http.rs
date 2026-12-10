@@ -4,7 +4,8 @@
 //! (`SameSite=Strict`, so another site's page can't send it along). Guests get in
 //! the same way with the party code, to their own page.
 
-use super::{Cover, Request as AppRequest, Shared, api};
+use super::{Cover, Pick, Request as AppRequest, Shared, api};
+use crate::model::Guest;
 use crate::output::airplay::head;
 use crate::player::Cmd;
 use std::io::{BufReader, Read, Write};
@@ -31,6 +32,9 @@ const LOCKED: &str = "<!doctype html><meta name=viewport content=\"width=device-
     <p>Here for the party? Ask for the party code: party mode may be off, or the code new.</p>";
 /// The longest search taken, in characters.
 const MAX_QUERY: usize = 100;
+/// How long a guest's pick sent to the player counts as on its way (until the
+/// player's status shows it).
+const PICK_ON_ITS_WAY: Duration = Duration::from_secs(5);
 
 pub struct Request {
     pub method: String,
@@ -38,8 +42,9 @@ pub struct Request {
     pub path: String,
     query: String,
     cookie: Option<String>,
-    /// The party code a guest's cookie holds.
+    /// The party code a guest's cookie holds, and the id their phone was given.
     guest_cookie: Option<String>,
+    guest_id: Option<String>,
     /// The page's mark on its commands, which another site's page can't set
     /// without asking first (and isn't answered).
     from_page: bool,
@@ -55,7 +60,7 @@ impl Request {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let cookie_named =
             |name: &str| head.header("Cookie").and_then(|c| c.split(';').find_map(|c| c.trim().strip_prefix(name))).map(str::to_string);
-        let (cookie, guest_cookie) = (cookie_named("dust_key="), cookie_named("dust_guest="));
+        let (cookie, guest_cookie, guest_id) = (cookie_named("dust_key="), cookie_named("dust_guest="), cookie_named("dust_guest_id="));
         if head.header("Transfer-Encoding").is_some() {
             return Err("a body in chunks".into());
         }
@@ -71,6 +76,7 @@ impl Request {
             query: query.to_string(),
             cookie,
             guest_cookie,
+            guest_id,
             from_page: head.header("X-Dust").is_some(),
             body,
         })
@@ -202,7 +208,10 @@ fn answer(request: &Request, shared: &Shared) -> Reply {
             }
             let mut reply = Reply::empty("303 See Other");
             reply.headers.push("Location: /".into());
-            reply.headers.push(format!("Set-Cookie: {cookie}={key}; Max-Age={COOKIE_AGE}; Path=/; HttpOnly; SameSite=Strict"));
+            reply.headers.push(set_cookie(cookie, key));
+            if param == "g" && request.guest_id.is_none() {
+                reply.headers.push(set_cookie("dust_guest_id", &new_guest_id()));
+            }
             return reply;
         }
     }
@@ -237,17 +246,38 @@ fn answer(request: &Request, shared: &Shared) -> Reply {
     }
 }
 
+fn set_cookie(name: &str, value: &str) -> String {
+    format!("Set-Cookie: {name}={value}; Max-Age={COOKIE_AGE}; Path=/; HttpOnly; SameSite=Strict")
+}
+
+/// An id for a guest's phone: their picks count against it, whatever name they give.
+fn new_guest_id() -> String {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).expect("OS RNG");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// A guest's request: their page, what's playing and next, songs found, a pick.
 fn answer_guest(request: &Request, method: &str, shared: &Shared) -> Reply {
     match (method, request.path.as_str()) {
-        ("GET", "/") => Reply::new("200 OK", "text/html; charset=utf-8", GUEST_PAGE),
+        ("GET", "/") => {
+            let mut reply = Reply::new("200 OK", "text/html; charset=utf-8", GUEST_PAGE);
+            // Let in before ids were given (or the cookie went): one now.
+            if request.guest_id.is_none() {
+                reply.headers.push(set_cookie("dust_guest_id", &new_guest_id()));
+            }
+            reply
+        }
         ("GET", "/api/state") => {
-            let state = api::state(&shared.player.status(), &shared.view());
+            let state = api::guest_state(&shared.player.status(), &shared.view());
             Reply::new("200 OK", "application/json", state.to_string())
         }
         ("GET", "/api/cover") => cover(shared, request.param("t").unwrap_or_default()),
         ("GET", "/api/search") => search(shared, &request.param("q").and_then(unescape).unwrap_or_default()),
-        ("POST", "/api/add") if request.from_page => add(shared, &request.body),
+        ("POST", "/api/add") if request.from_page => match &request.guest_id {
+            Some(id) => add(shared, id, &request.body),
+            None => Reply::empty("403 Forbidden"),
+        },
         _ => Reply::empty("404 Not Found"),
     }
 }
@@ -261,17 +291,17 @@ fn search(shared: &Shared, query: &str) -> Reply {
     let Some(source) = shared.source.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else {
         return Reply::empty("503 Service Unavailable");
     };
-    let _one_at_a_time = shared.searching.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // One search at a time, so guests can't hold every connection (or flood the
+    // account) with them: the rest are asked to try again.
+    let Ok(_one_at_a_time) = shared.searching.try_lock() else {
+        return Reply::new("429 Too Many Requests", "text/plain; charset=utf-8", "Someone else is searching; try again");
+    };
     match source.search(query) {
         Ok(results) => {
             let found = api::found(&results.tracks);
-            let mut kept = shared.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            // Bounded: what was found long ago goes.
-            if kept.len() > 2000 {
-                kept.clear();
-            }
-            kept.extend(found.iter().map(|t| (t.id.clone(), (*t).clone())));
-            Reply::new("200 OK", "application/json", api::found_json(&found).to_string())
+            let reply = Reply::new("200 OK", "application/json", api::found_json(&found).to_string());
+            shared.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keep(found.into_iter().cloned());
+            reply
         }
         Err(e) => {
             log_debug!("remote: guest search: {e}");
@@ -281,18 +311,28 @@ fn search(shared: &Shared, query: &str) -> Reply {
 }
 
 /// A guest's pick, queued unless it's waiting already or they have enough waiting.
-fn add(shared: &Shared, body: &[u8]) -> Reply {
-    let Some((id, guest)) = api::guest_pick(body) else { return Reply::empty("400 Bad Request") };
+fn add(shared: &Shared, guest_id: &str, body: &[u8]) -> Reply {
+    let Some((id, name)) = api::guest_pick(body) else { return Reply::empty("400 Bad Request") };
     let Some(mut track) = shared.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned() else {
-        return Reply::empty("404 Not Found");
+        return Reply::new("404 Not Found", "text/plain; charset=utf-8", "Search for it again");
     };
-    if let Some(why) = api::refuse_pick(&shared.player.status(), &id, &guest) {
+    // Checked and sent under one lock, counting the picks the player hasn't shown
+    // yet: picks sent at once can't get past the limit.
+    let mut picks = shared.picks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let status = shared.player.status();
+    let shown = |pick: &Pick| {
+        status.queue.iter().skip(status.index + 1).any(|t| t.id == pick.track && t.guest.as_ref().is_some_and(|g| g.id == pick.guest))
+    };
+    picks.retain(|pick| pick.at.elapsed() < PICK_ON_ITS_WAY && !shown(pick));
+    let sent: Vec<_> = picks.iter().map(|p| (p.track.clone(), p.guest.clone())).collect();
+    if let Some(why) = api::refuse_pick(&status, &sent, &id, guest_id) {
         return Reply::new("409 Conflict", "text/plain; charset=utf-8", why);
     }
+    picks.push(Pick { track: id, guest: guest_id.to_string(), at: Instant::now() });
     let title = format!("{} · {}", track.title, track.artist);
-    track.guest = Some(guest.as_str().into());
+    track.guest = Some(Arc::new(Guest { id: guest_id.to_string(), name: name.clone() }));
     shared.player.send(Cmd::GuestPick(Box::new(track)));
-    shared.request(AppRequest::GuestAdded { guest, title });
+    shared.request(AppRequest::GuestAdded { guest: name, title });
     Reply::empty("204 No Content")
 }
 

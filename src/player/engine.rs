@@ -313,10 +313,14 @@ impl Engine {
             Cmd::Enqueue(tracks) => self.queue.enqueue(tracks),
             Cmd::PlayNext(tracks) => self.queue.play_next(tracks),
             Cmd::GuestPick(track) => {
-                if self.queue.is_empty() {
-                    self.handle(Cmd::Play(vec![*track], 0));
-                } else {
-                    self.queue.add_guest(*track);
+                // At the end of the queue (or with none), the music had stopped:
+                // the pick plays.
+                let idle = self.stream.is_none() && !self.queue.has_next();
+                if let Some(at) = self.queue.add_guest(*track)
+                    && idle
+                    && self.queue.jump_to(at)
+                {
+                    self.start_track(0.0);
                 }
             }
             Cmd::Remove(i) => match self.queue.remove(i) {
@@ -1636,7 +1640,8 @@ mod tests {
     #[test]
     fn a_guests_pick_plays_with_nothing_queued_else_waits_its_turn() {
         let (mut e, _library, _tx) = engine(FakeLibrary::default());
-        let guest = |id| Track { guest: Some("Ana".into()), ..track(id, 5) };
+        let ana = Arc::new(crate::model::Guest { id: "g".into(), name: "Ana".into() });
+        let guest = |id| Track { guest: Some(ana.clone()), ..track(id, 5) };
         e.handle(Cmd::GuestPick(Box::new(guest(1))));
         assert_eq!(now_playing(&e), Some(1), "nothing was queued: it plays");
         e.handle(Cmd::Enqueue(vec![track(2, 5)]));
@@ -1644,6 +1649,10 @@ mod tests {
         e.handle(Cmd::GuestPick(Box::new(guest(4))));
         let order: Vec<u64> = (0..4).filter_map(|i| e.queue.get(i)).map(|t| n(&t.id)).collect();
         assert_eq!(order, [1, 3, 4, 2]);
+        play_out(&mut e);
+        assert_eq!(now_playing(&e), None, "the queue played out");
+        e.handle(Cmd::GuestPick(Box::new(guest(5))));
+        assert_eq!(now_playing(&e), Some(5), "the music had stopped: it plays");
     }
 
     fn on_album(id: u64, album: &str) -> Track {
