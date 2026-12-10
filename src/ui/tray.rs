@@ -140,7 +140,10 @@ impl Tray {
         }));
         let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("dust").with_menu_on_left_click(true);
         // macOS draws a template icon in the menu bar's own colour.
-        let builder = if cfg!(target_os = "macos") { builder.with_icon_templated(icon(true)?) } else { builder.with_icon(icon(false)?) };
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(icon(true)?);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(icon(false)?);
         let tray = builder.build().map_err(|e| e.to_string())?;
         Ok(Tray { _icon: tray, now, toggle, next, previous, love, clicked, shown: None })
     }
