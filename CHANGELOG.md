@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.46.0 (2026-12-10)
+
 - Party mode (Settings → *Devices*, with the phone remote on): guests scan a code of
   their own to see what's playing and next and add songs from their phones, three
   waiting each, without control of playback
