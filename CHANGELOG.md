@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.48.0 (2026-12-10)
+
 - An icon in the menu bar (system tray), off until turned on (Settings → *General*):
   its menu shows what's playing, plays, pauses, skips and loves, and shows or quits dust
 
