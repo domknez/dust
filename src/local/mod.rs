@@ -512,6 +512,8 @@ mod tests {
         assert!(likes.contains(&Likeable::Track(TrackId::new("/Music/a.flac"))) && likes.contains(&Likeable::Album("x".into())));
         assert!(!dir.join(library::OLD_CACHE_FILE).exists(), "the cache is gone");
         assert!(dir.join(crate::db::BEFORE_DIR).join(OLD_LIKES_FILE).exists(), "the likes put aside");
+        // Closed first: Windows doesn't remove an open file.
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
