@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Local files get Flow in place of Radio: endless play picked by what you like, play
+  and skip on this computer, with *Favourites*, *Discover*, *Rediscover* and the
+  library's genres. Songs played in the last hours or mostly skipped are left out, and
+  an artist doesn't play twice in a row
+- *Don't play this* for local files: kept by dust in `dust.db`, apart from Deezer's own
+- `dust.db` gets a table for that: an older dust can't open it after this version has
+  (it runs without the history and local library until updated again)
+
 ## 0.50.1 (2026-12-11)
 
 - Settings → *About* shows dust's logo and version, updates, and links to the website,

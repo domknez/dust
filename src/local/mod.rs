@@ -4,7 +4,8 @@
 //! written to, except playlists made in dust).
 //!
 //! - [`library`]: finding the files, their tags, keeping them in the database
-//! - [`catalog`]: home, albums, artists, search and radio from the library
+//! - [`catalog`]: home, albums, artists, search and mixes from the library
+//! - [`flow`]: Flow, picked by what's liked, played and skipped
 //! - [`playlists`]: reading and writing `.m3u` / `.m3u8` files
 //! - [`source`]: the folders as a [`crate::source::Source`]
 //!
@@ -12,6 +13,7 @@
 //! and in other sources' play history; albums and artists are their names folded.
 
 mod catalog;
+mod flow;
 mod library;
 mod playlists;
 mod source;
@@ -19,7 +21,7 @@ mod source;
 pub use source::ID;
 
 use crate::db::Db;
-use crate::model::{Art, Likeable, Likes, TrackId};
+use crate::model::{Art, Ban, BanEntry, Banned, Likeable, Likes, TrackId};
 use library::{Library, Progress};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -63,6 +65,8 @@ struct Inner {
     /// The playlist files: the last scan's, and those made or deleted since.
     playlists: Mutex<Vec<PathBuf>>,
     likes: Mutex<Likes>,
+    /// "Don't play this", for these folders only.
+    bans: Mutex<Banned>,
     scanning: AtomicBool,
     /// The cache has been read (by the first scan, off the UI thread).
     cache_read: AtomicBool,
@@ -85,12 +89,14 @@ impl Local {
 
     fn with_db(folders: Vec<PathBuf>, db: Option<Db>) -> Local {
         let likes = db.as_ref().map(load_likes).unwrap_or_default();
+        let bans = db.as_ref().map(load_bans).unwrap_or_default();
         Local(Arc::new(Inner {
             folders,
             db,
             library: RwLock::new(Arc::new(Library::default())),
             playlists: Mutex::new(Vec::new()),
             likes: Mutex::new(likes),
+            bans: Mutex::new(bans),
             scanning: AtomicBool::new(false),
             cache_read: AtomicBool::new(false),
             progress: Progress::default(),
@@ -239,6 +245,53 @@ impl Local {
         self.likes().set(what, liked);
         Ok(())
     }
+
+    fn banned(&self) -> std::sync::MutexGuard<'_, Banned> {
+        self.0.bans.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ban (or lift the ban on) a track or artist, shown in the list as the
+    /// library names it.
+    fn set_banned(&self, what: &Ban, banned: bool) -> rusqlite::Result<()> {
+        let entry = self.ban_entry(what);
+        if let Some(db) = &self.0.db {
+            let (kind, id) = ban_key(what);
+            db.with(|conn| {
+                if banned {
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    conn.execute(
+                        "INSERT OR REPLACE INTO local_bans (kind, id, title, subtitle, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        rusqlite::params![kind, id, entry.title, entry.subtitle, at as i64],
+                    )
+                } else {
+                    conn.execute("DELETE FROM local_bans WHERE kind = ?1 AND id = ?2", [kind, id])
+                }
+            })?;
+        }
+        self.banned().set(entry, banned);
+        Ok(())
+    }
+
+    /// A ban as the list shows it: the track's title and artist, the artist's name.
+    fn ban_entry(&self, what: &Ban) -> BanEntry {
+        let lib = self.library();
+        let (title, subtitle) = match what {
+            Ban::Track(id) => lib.song(id.as_str()).map(|s| (s.title.clone(), s.artists.join(", "))).unwrap_or_else(|| {
+                (Path::new(id.as_str()).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), String::new())
+            }),
+            Ban::Artist(id) => (lib.artist(id).map_or_else(|| id.clone(), |a| a.name.clone()), String::new()),
+        };
+        BanEntry { what: what.clone(), title, subtitle }
+    }
+
+    /// The plays of these folders' songs (none without a database).
+    fn heard(&self, now: u64) -> std::collections::HashMap<String, flow::Heard> {
+        let Some(db) = &self.0.db else { return Default::default() };
+        db.with(|conn| flow::heard(conn, now)).unwrap_or_else(|e| {
+            log_warn!("could not read the local plays: {e}");
+            Default::default()
+        })
+    }
 }
 
 /// Picture names: a picture file, or the first picture inside a music file.
@@ -358,6 +411,36 @@ fn load_likes(db: &Db) -> Likes {
     likes
 }
 
+fn ban_key(what: &Ban) -> (&'static str, &str) {
+    match what {
+        Ban::Track(id) => ("track", id.as_str()),
+        Ban::Artist(id) => ("artist", id),
+    }
+}
+
+/// "Don't play this", the latest first.
+fn load_bans(db: &Db) -> Banned {
+    let read = db.with(|conn| -> rusqlite::Result<Vec<BanEntry>> {
+        let mut statement = conn.prepare("SELECT kind, id, title, subtitle FROM local_bans ORDER BY at DESC, rowid DESC")?;
+        let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows
+            .filter_map(Result::ok)
+            .filter_map(|(kind, id, title, subtitle)| {
+                let what = match kind.as_str() {
+                    "track" => Ban::Track(TrackId::new(id)),
+                    "artist" => Ban::Artist(id),
+                    _ => return None,
+                };
+                Some(BanEntry { what, title, subtitle })
+            })
+            .collect())
+    });
+    Banned::new(read.unwrap_or_else(|e| {
+        log_warn!("could not read the local bans: {e}");
+        Vec::new()
+    }))
+}
+
 /// The library cache and likes kept in files before the database: moved into
 /// it. The likes' file is put aside; the cache, which a scan makes again, deleted.
 pub fn import_old(db: &Db, dir: &Path) {
@@ -433,6 +516,25 @@ mod tests {
         assert!(again.likes().contains(&Likeable::Track(TrackId::new("/Music/a.flac"))));
         assert!(again.likes().contains(&Likeable::Album("b\u{1f}x".into())));
         assert!(!again.likes().contains(&Likeable::Artist("c".into())), "unliked");
+    }
+
+    #[test]
+    fn bans_are_kept_with_their_names_newest_first() {
+        let db = Db::memory();
+        let local = Local::with_db(vec![PathBuf::from("/Music")], Some(db.clone()));
+        let song = Ban::Track(TrackId::new("/Music/x/Song Title.flac"));
+        local.set_banned(&song, true).unwrap();
+        local.set_banned(&Ban::Artist("abba".into()), true).unwrap();
+        local.set_banned(&Ban::Artist("cher".into()), true).unwrap();
+        local.set_banned(&Ban::Artist("cher".into()), false).unwrap();
+        assert!(local.banned().contains(&song));
+        let again = Local::with_db(vec![PathBuf::from("/Music")], Some(db));
+        let entries: Vec<(Ban, String)> = again.banned().entries().iter().map(|e| (e.what.clone(), e.title.clone())).collect();
+        assert_eq!(
+            entries,
+            vec![(Ban::Artist("abba".into()), "abba".into()), (song, "Song Title".into())],
+            "the lifted one gone; a song not in the library named by its file"
+        );
     }
 
     #[test]

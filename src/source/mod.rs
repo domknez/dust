@@ -50,7 +50,8 @@ impl SourceId {
 /// What a source offers beyond browsing and playing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Features {
-    /// Endless play is Deezer's Flow (with moods) rather than a Radio of genres.
+    /// Endless play is a Flow (with moods: Deezer's, local files') rather than a
+    /// server's Radio of genres.
     pub flow: bool,
     /// Explore and New releases: the service's own pages of genres, moods, charts
     /// and new music.

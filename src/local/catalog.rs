@@ -1,22 +1,24 @@
-//! Browsing the music folders: home shelves, albums, artists, search, radio and
+//! Browsing the music folders: home shelves, albums, artists, search, Flow and
 //! mixes, all from the library in memory.
 
 use super::Local;
+use super::flow::{self, Tuning};
 use super::library::{Album, Library, Song, fold};
 use crate::model::{
-    AlbumInfo, ArtistPage, ArtistRef, FileSong, Item, ItemKind, Origin, ReleaseInfo, ReleaseKind, SearchResults, Section, Track, TrackId,
+    AlbumInfo, ArtistPage, ArtistRef, Ban, FileSong, Item, ItemKind, Origin, ReleaseInfo, ReleaseKind, SearchResults, Section, Track,
+    TrackId,
 };
 
 /// Cards per home shelf.
 const SHELF: usize = 20;
-/// Songs in a radio batch or mix.
+/// Songs in a Flow batch or mix.
 const MIX: usize = 50;
 /// Popular-track stand-ins on an artist page: from their newest albums.
 const TOP_SONGS: usize = 10;
-/// Genres offered on the Radio panel, the ones with the most songs first; a
-/// genre needs `RADIO_MIN_SONGS` songs to get a station.
-const RADIO_GENRES: usize = 12;
-const RADIO_MIN_SONGS: usize = 10;
+/// Genres offered on the Flow panel, the ones with the most songs first; a
+/// genre needs `FLOW_MIN_SONGS` songs to be one.
+const FLOW_GENRES: usize = 12;
+const FLOW_MIN_SONGS: usize = 10;
 /// Search results of each kind.
 const FOUND_SONGS: usize = 100;
 const FOUND_CARDS: usize = 40;
@@ -79,7 +81,7 @@ fn artist_card(lib: &Library, artist: &super::library::Artist) -> Item {
 }
 
 impl Local {
-    /// Home: the Radio panel with the library's genres, then albums added
+    /// Home: the Flow panel with its moods and the library's genres, then albums added
     /// lately and some at random.
     pub fn home(&self) -> Vec<Section> {
         let lib = self.library();
@@ -88,7 +90,7 @@ impl Local {
         let mut random: Vec<&Album> = lib.albums.iter().collect();
         fastrand::shuffle(&mut random);
         [
-            Section::new("Radio", radio_stations(&lib)),
+            Section::new("Flow", flow_moods(&lib)),
             Section::new("Recently added", album_cards(&lib, recent.into_iter().take(SHELF))),
             Section::new("Random albums", album_cards(&lib, random.into_iter().take(SHELF))),
         ]
@@ -184,23 +186,31 @@ impl Local {
         SearchResults { tracks, sections }
     }
 
-    /// Endless play: random songs, of one genre if asked.
-    pub fn radio(&self, genre: Option<&str>) -> Vec<Track> {
+    /// The next batch of Flow, tuned to a mood or genre (see [`flow`]).
+    pub fn flow(&self, tuning: Option<&str>) -> Vec<Track> {
         let lib = self.library();
-        let genre = genre.map(fold);
-        let mut songs: Vec<&Song> = lib.songs.iter().filter(|s| genre.as_ref().is_none_or(|g| fold(&s.genre) == *g)).collect();
-        fastrand::shuffle(&mut songs);
-        songs.into_iter().take(MIX).map(|s| track(&lib, s)).collect()
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let heard = self.heard(now);
+        // Copies, so liking and banning don't wait while the library is gone through.
+        let (likes, banned) = (self.likes().clone(), self.banned().clone());
+        let picked = flow::pick(&lib, &heard, &likes, &banned, &Tuning::of(tuning), now, MIX, &mut fastrand::Rng::new());
+        picked.into_iter().map(|s| track(&lib, s)).collect()
     }
 
-    /// An artist's songs and ones of their genres, shuffled.
+    /// An artist's songs and ones of their genres, shuffled; "Don't play this"
+    /// songs and artists left out (a banned artist's mix is only the others').
     pub fn artist_mix(&self, id: &str) -> Vec<Track> {
         let lib = self.library();
         let Some(artist) = lib.artist(id) else { return Vec::new() };
+        let banned = self.banned().clone();
+        let song_banned = |s: &Song| banned.contains(&Ban::Track(TrackId::new(s.path.to_string_lossy())));
+        let artist_banned = |s: &Song| s.artists.first().is_some_and(|a| banned.contains(&Ban::Artist(super::library::artist_id(a))));
         let theirs = |s: &&Song| s.artists.iter().any(|a| super::library::artist_id(a) == artist.id);
-        let mut own: Vec<&Song> = lib.songs.iter().filter(theirs).collect();
-        let genres: Vec<String> = own.iter().map(|s| fold(&s.genre)).filter(|g| !g.is_empty()).collect();
-        let mut like: Vec<&Song> = lib.songs.iter().filter(|s| !theirs(s) && genres.contains(&fold(&s.genre))).collect();
+        let all_theirs: Vec<&Song> = lib.songs.iter().filter(theirs).collect();
+        let genres: Vec<String> = all_theirs.iter().map(|s| fold(&s.genre)).filter(|g| !g.is_empty()).collect();
+        let mut own: Vec<&Song> = all_theirs.into_iter().filter(|s| !song_banned(s) && !artist_banned(s)).collect();
+        let mut like: Vec<&Song> =
+            lib.songs.iter().filter(|s| !theirs(s) && genres.contains(&fold(&s.genre)) && !song_banned(s) && !artist_banned(s)).collect();
         fastrand::shuffle(&mut own);
         fastrand::shuffle(&mut like);
         // About half theirs, then the others, mixed.
@@ -224,9 +234,9 @@ fn top_songs(lib: &Library, artist: &super::library::Artist) -> Vec<Track> {
     albums.into_iter().flat_map(|a| lib.album_songs(a)).take(TOP_SONGS).map(|s| track(lib, s)).collect()
 }
 
-/// The Radio panel: the whole library, then the biggest genres (each card's id is
-/// the genre, empty for the whole library).
-fn radio_stations(lib: &Library) -> Vec<Item> {
+/// The Flow panel's moods, then the biggest genres (each card's id is its
+/// [`Tuning`]); none for an empty library.
+fn flow_moods(lib: &Library) -> Vec<Item> {
     if lib.songs.is_empty() {
         return Vec::new();
     }
@@ -234,18 +244,20 @@ fn radio_stations(lib: &Library) -> Vec<Item> {
     for song in lib.songs.iter().filter(|s| !s.genre.is_empty()) {
         counts.entry(fold(&song.genre)).or_insert_with(|| (song.genre.clone(), 0)).1 += 1;
     }
-    let mut genres: Vec<(String, usize)> = counts.into_values().filter(|(_, n)| *n >= RADIO_MIN_SONGS).collect();
+    let mut genres: Vec<(String, usize)> = counts.into_values().filter(|(_, n)| *n >= FLOW_MIN_SONGS).collect();
     genres.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let station = |genre: Option<&str>, title: &str| Item {
-        kind: ItemKind::Radio { genre: genre.map(str::to_string) },
-        id: genre.unwrap_or_default().into(),
+    let mood = |id: String, title: &str| Item {
+        kind: ItemKind::Flow { mood: Some(id.clone()) },
+        id,
         title: title.into(),
         subtitle: String::new(),
         picture: None,
         release: None,
     };
-    std::iter::once(station(None, "Everything"))
-        .chain(genres.iter().take(RADIO_GENRES).map(|(name, _)| station(Some(name), name)))
+    flow::MOODS
+        .iter()
+        .map(|(id, title)| mood(id.to_string(), title))
+        .chain(genres.iter().take(FLOW_GENRES).map(|(name, _)| mood(flow::genre_id(name), name)))
         .collect()
 }
 
@@ -291,14 +303,23 @@ mod tests {
     }
 
     #[test]
-    fn home_has_radio_by_genre_and_shelves() {
+    fn home_has_flow_with_moods_and_genres_then_shelves() {
         let home = local().home();
         let titles: Vec<&str> = home.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(titles, vec!["Radio", "Recently added", "Random albums"]);
-        let stations: Vec<&str> = home[0].items.iter().map(|i| i.title.as_str()).collect();
-        assert_eq!(stations, vec!["Everything", "Jazz"], "a genre needs ten songs");
-        assert_eq!(local().radio(Some("jazz")).len(), 11);
-        assert_eq!(local().radio(None).len(), 18);
+        assert_eq!(titles, vec!["Flow", "Recently added", "Random albums"]);
+        let moods: Vec<(&str, &str)> = home[0].items.iter().map(|i| (i.kind.tuning().unwrap(), i.title.as_str())).collect();
+        assert_eq!(
+            moods,
+            vec![("favourites", "Favourites"), ("discover", "Discover"), ("rediscover", "Rediscover"), ("genre-jazz", "Jazz")],
+            "a genre needs ten songs"
+        );
+        for id in ["genre-jazz", "Jazz"] {
+            // "Jazz": as the Radio before Flow saved it. Its eleven songs, then the rest.
+            let flow = local().flow(Some(id));
+            assert_eq!((flow.len(), flow.iter().filter(|t| t.artist == "Jazzer").count()), (18, 11), "{id}");
+        }
+        assert_eq!(local().flow(None).len(), 18);
+        assert!(Local::of(Library::default(), Vec::new()).home().is_empty());
     }
 
     #[test]
