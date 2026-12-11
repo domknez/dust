@@ -22,3 +22,6 @@ click **More info → Run anyway**.
 `sudo apt install libwebkit2gtk-4.1-0 libasound2t64 libdbus-1-3`). For a menu entry, copy
 `dust` to `~/.local/bin`, `dust.desktop` to `~/.local/share/applications` and `dust.png`
 to `~/.local/share/icons`.
+
+dust is free, with no ads and no tracking. If you'd like to support it:
+[Ko-fi](https://ko-fi.com/domknez).

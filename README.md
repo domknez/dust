@@ -10,6 +10,7 @@ your computer — with AirPlay 2 streaming built in.**
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Free and open source](https://img.shields.io/badge/free%20%26%20open%20source-yes-brightgreen.svg)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)
+[![Ko-fi](https://img.shields.io/badge/support-Ko--fi-ff5e5b.svg)](https://ko-fi.com/domknez)
 
 <p align="center">
   <img src="assets/screenshots/home-dark.png" width="49%" alt="dust home page in the Graphite look: Flow with its moods, album rows, playlists in the sidebar and the player bar with a waveform seek bar, playing on an AirPlay speaker, dark theme">
@@ -399,8 +400,9 @@ a list of sections on the left:
 - **Devices:** **AirPlay** (off: no looking for speakers on the network; on: the
   speakers found, click one to play on it) and the phone remote
 - **Crate & history:** keep them on this computer or sync them through a folder
-- **About:** the version, checking for updates automatically (on by default) or now,
-  the log file and *Report a problem*
+- **About:** dust's logo and version; checking for updates automatically (on by default)
+  or now; *Support dust* (Ko-fi); links to the website (knez.dev), the source code, the release notes of the
+  version you have, *Report a problem* and the MIT license; and the log file
 
 dust also remembers your **volume** and your **speaker**: the last AirPlay speaker you
 picked is selected again automatically once it appears on the network (it only connects
@@ -591,6 +593,12 @@ A source (Jellyfin, Plex, local files, ...) is a module of its own, like `src/su
    UI for logging in if it needs one: a form like the server's in `ui/sources.rs`, which
    ends in `App::source_ready` with the connected source; store its login with
    `credentials::save(ID, …)` and start it from `App::start_sources`.
+
+## Support
+
+dust is free and stays free, with no ads and no tracking. If it makes your listening
+better, you can buy me a coffee on [Ko-fi](https://ko-fi.com/domknez): it buys time for
+new features and fixes. Never expected, always appreciated.
 
 ## Credits
 
