@@ -1,6 +1,6 @@
 //! The music folders as a music source: the library, likes, `.m3u` playlists,
-//! lyrics (`.lrc` files and lyrics tags) and a Radio of genres; files play as
-//! they are, read straight from the disk.
+//! lyrics (`.lrc` files and lyrics tags), Flow and "Don't play this"; files
+//! play as they are, read straight from the disk.
 
 use super::Local;
 use super::catalog::track;
@@ -8,8 +8,8 @@ use super::library::{self, Library, extension};
 use super::playlists::{self, M3u};
 use crate::media::{OpenError, Opened, Opener, Playback, Stream, StreamInfo};
 use crate::model::{
-    AlbumInfo, Art, ArtistPage, Error, Format, Item, Likeable, Likes, Listen, Lyrics, Playlist, PlaylistId, Quality, Result, SearchResults,
-    Section, Track, TrackId,
+    AlbumInfo, Art, ArtistPage, Ban, Banned, Error, Format, Item, Likeable, Likes, Listen, Lyrics, Playlist, PlaylistId, Quality, Result,
+    SearchResults, Section, Track, TrackId,
 };
 use crate::source::{Features, Source, SourceId};
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ impl Source for Local {
     }
 
     fn features(&self) -> Features {
-        Features { listen_reports: false, ..Features::NONE }
+        Features { flow: true, ban: true, listen_reports: false, ..Features::NONE }
     }
 
     /// Whoever is logged in to this computer (no account of its own).
@@ -205,8 +205,17 @@ impl Source for Local {
         Ok(Box::new(Stream::open(Arc::new(FileBytes(path)), info, at)?))
     }
 
-    fn endless(&self, genre: Option<&str>) -> Result<Vec<Track>> {
-        Ok(self.radio(genre))
+    fn endless(&self, tuning: Option<&str>) -> Result<Vec<Track>> {
+        Ok(self.flow(tuning))
+    }
+
+    /// Kept in the database, for these folders only.
+    fn banned(&self) -> Result<Banned> {
+        Ok(Local::banned(self).clone())
+    }
+
+    fn set_banned(&self, what: &Ban, banned: bool) -> Result<()> {
+        Local::set_banned(self, what, banned).map_err(|e| Error::Other(e.to_string()))
     }
 
     fn report_listen_start(&self, _song: TrackId) {}

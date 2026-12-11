@@ -38,7 +38,7 @@ last. More sources can be added later without changing the rest of the app.
 | | Deezer | Navidrome / Subsonic | Local files |
 |---|---|---|---|
 | **You need** | Deezer Premium | your own [Navidrome](https://www.navidrome.org) (or Subsonic / OpenSubsonic) server | folders of music files on your computer |
-| **Home** | your recommendations, Flow by mood or genre, daily mixes, mixes inspired by tracks | *Radio* (endless, from the whole library or one genre), recently added / played, most played, favourites, mixes per artist | *Radio* (the whole library or one genre), recently added, random albums |
+| **Home** | your recommendations, Flow by mood or genre, daily mixes, mixes inspired by tracks | *Radio* (endless, from the whole library or one genre), recently added / played, most played, favourites, mixes per artist | *Flow* learned from your likes, plays and skips (*Favourites*, *Discover*, *Rediscover* or one genre), recently added, random albums |
 | **Discover** | *Explore* (genres, moods, decades, charts), *New releases*, *Discover* (radar playlists, up-and-coming artists), artist mixes, track mixes from any track | artist mixes | artist mixes |
 | **Library** | Loved tracks, playlists, albums, followed artists, podcasts | starred songs as *Loved tracks*, playlists, the whole library under *Albums* and *Artists* | liked songs as *Loved tracks*, `.m3u` playlists, the whole library under *Albums* and *Artists* |
 | **Playlists** | create, add, remove, rename, delete | create, add, remove, rename, delete | create, add, remove, rename, delete (as `.m3u8` files) |
@@ -72,12 +72,13 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   (`Playlist1.json`, `YourLibrary.json`), an M3U or plain "Artist - Title" lines. dust
   finds each track on Deezer or your server, the right version by artist, title and
   length, shows what it couldn't find (to copy), then creates the playlist
-- **Endless play:** Deezer's Flow and the server's Radio keep going, fetching more as you
+- **Endless play:** Deezer's Flow, local files' Flow and the server's Radio keep going, fetching more as you
   listen. A lime dot in *up next* marks each track you've never heard
-- **Don't play this** (Deezer): right-click a track, or the player bar's ⋯ menu, to
+- **Don't play this** (Deezer and local files): right-click a track, or the player bar's ⋯ menu, to
   keep the track or its artist out of Flow, mixes and Crate radio (an artist's page
-  has a *Don't play* button too). It's Deezer's own "Don't recommend", so its apps
-  skip them as well. Settings → *Account* → *Not played* lists them, with *Play again* for each
+  has a *Don't play* button too). On Deezer it's Deezer's own "Don't recommend", so its apps
+  skip them as well; for local files dust keeps its own list in `dust.db`, apart from
+  Deezer's. Settings → *Account* → *Not played* lists them, with *Play again* for each
 - **Phone remote:** turn it on in Settings → *Devices* → *Phone remote* and scan the QR code: the
   phone's browser shows what's playing and controls dust on the same network (play,
   skip, seek, volume, up next, the speaker, Flow and its moods, like and don't play).
@@ -273,6 +274,15 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   what dust doesn't use (web streams, its other lines, its encoding); dust deletes only
   the playlists it made
 - **Lyrics:** a `.lrc` file named like the song (synced), else the lyrics tag
+- **Flow:** Home opens with endless play picked from your folders by what you like,
+  play and skip (your play history, so with the history turned off it goes by likes
+  and earlier plays): mostly songs you know and like, then ones by the artists and
+  genres you play but rarely heard, then a few never heard. *Favourites* (liked or
+  played often), *Discover* (never played, your artists and genres first),
+  *Rediscover* (favourites not heard for months), or one of the biggest genres; when
+  one runs out, plain Flow goes on. Songs played in the last hours, mostly skipped or
+  marked *Don't play this* are left out, artists you keep skipping come less, and an
+  artist doesn't play twice in a row. Nothing leaves your computer
 - **Likes are kept by dust** (in `dust.db` next to its settings): your music files
   are never written to
 - **Quick to start, quick to seek:** tags are read once and kept in
@@ -388,7 +398,7 @@ a list of sections on the left:
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for
-  the source in use (on by default), and on Deezer *Not played*. With local files: the
+  the source in use (on by default), and on Deezer and local files *Not played*. With local files: the
   music folders, how many tracks they hold, *Change folders…* and *Look for changes*
 - **Sound:** crossfade, even loudness and the equalizer, with its curve
 - **Features & sidebar:** turn off the parts of dust you don't use: the **Crate** (with
@@ -417,7 +427,7 @@ Choices are saved in `settings.conf` in your config directory
 `~/.config/dust` on Linux).
 Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidrome.json`
 for the server) and comes back paused when dust starts. The play history, the local
-files' library and their likes are kept in `dust.db` (SQLite) in the same folder; the
+files' library, their likes and *Don't play this* are kept in `dust.db` (SQLite) in the same folder; the
 history there has every play. It's copied once a day to `backups/dust.db`, and a
 damaged database is replaced with that copy. A sync folder never holds the database: computers share
 the history through one small file each in it, which dust adds to its database.
@@ -530,7 +540,7 @@ src/
 ├── subsonic/          Navidrome / Subsonic client: token auth, catalogue, likes, playlists,
 │                      streams; source.rs makes it a Source
 ├── local/             music folders: the scan and its cache (library.rs, tags with lofty),
-│                      albums, artists, search and radio (catalog.rs), .m3u playlists;
+│                      albums, artists, search (catalog.rs), Flow (flow.rs), .m3u playlists;
 │                      source.rs makes them a Source
 ├── media/             decoding any source's byte stream: container reader, decoder, seeks,
 │                      stall-proof network reads

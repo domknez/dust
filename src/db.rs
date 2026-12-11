@@ -62,6 +62,15 @@ const MIGRATIONS: &[&str] = &[
         id TEXT NOT NULL,
         PRIMARY KEY(kind, id)
     );",
+    // 2: local files' "Don't play this" (title and subtitle as the list shows them).
+    "CREATE TABLE local_bans(
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY(kind, id)
+    );",
 ];
 
 /// The database. Cheap to clone and share between threads; one statement or
@@ -269,6 +278,32 @@ mod tests {
         let likes: i64 = again.with(|c| c.query_row("SELECT count(*) FROM local_likes", [], |r| r.get(0))).unwrap();
         assert_eq!(likes, 1);
         assert_eq!(version(&Db::memory()), MIGRATIONS.len() as i64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_older_database_is_brought_up_to_date_with_its_rows() {
+        let dir = dir("older");
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let mut conn = Connection::open(dir.join(FILE)).unwrap();
+            let tx = conn.transaction().unwrap();
+            tx.execute_batch(MIGRATIONS[0]).unwrap();
+            tx.pragma_update(None, "user_version", 1).unwrap();
+            tx.execute("INSERT INTO local_likes VALUES ('track', '/a.flac')", []).unwrap();
+            tx.commit().unwrap();
+        }
+        let db = Db::open(&dir);
+        assert_eq!(version(&db), MIGRATIONS.len() as i64);
+        let (likes, bans): (i64, i64) = db
+            .with(|c| {
+                c.query_row("SELECT (SELECT count(*) FROM local_likes), (SELECT count(*) FROM local_bans)", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+            })
+            .unwrap();
+        assert_eq!((likes, bans), (1, 0));
+        drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
