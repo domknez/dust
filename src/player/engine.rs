@@ -145,6 +145,9 @@ pub struct Engine {
     /// The song the station playing says is on, and how long it's been heard (for
     /// the sleep timer and scrobbling).
     on_air: Option<OnAir>,
+    /// The station's song handed over last, so one stopped and played again isn't
+    /// handed over twice.
+    last_handed: Option<(TrackId, String)>,
     /// Last automatic reconnect of a lost output (rate limit).
     last_recover: Option<Instant>,
     /// A lost output not reached again yet: playback waits for it.
@@ -198,6 +201,7 @@ impl Engine {
             restored_at: None,
             broken_at: None,
             on_air: None,
+            last_handed: None,
             last_recover: None,
             reconnect: None,
             awake: None,
@@ -689,8 +693,9 @@ impl Engine {
         }
         let song_ended = self.on_air.is_some();
         self.finish_on_air();
+        let handed = self.last_handed.as_ref().is_some_and(|(id, last)| *id == station.id && *last == title);
         self.on_air =
-            Some(OnAir { station_id: station.id, station: station.title, title, started_unix: unix_now(), heard: Duration::ZERO });
+            Some(OnAir { station_id: station.id, station: station.title, title, started_unix: unix_now(), heard: Duration::ZERO, handed });
         if song_ended && self.sleep.stops_after(None, None, true) {
             self.sleep_now();
             self.publish(true);
@@ -701,6 +706,10 @@ impl Engine {
     /// it to the UI, for scrobbling.
     fn finish_on_air(&mut self) {
         if let Some(song) = self.on_air.take() {
+            self.last_handed = Some((song.station_id.clone(), song.title.clone()));
+            if song.handed {
+                return;
+            }
             let heard_secs = song.heard.as_secs();
             lock(&self.status).live_songs.push(LiveSong {
                 station: song.station,
@@ -1340,6 +1349,9 @@ struct OnAir {
     started_unix: u64,
     /// Played (not paused) since it began.
     heard: Duration,
+    /// Handed over already (playback stopped while it was on, and it's still on
+    /// now): not again.
+    handed: bool,
 }
 
 fn unix_now() -> u64 {
@@ -1600,6 +1612,24 @@ mod tests {
         e.stop();
         let songs: Vec<(String, String)> = lock(&e.status).live_songs.iter().map(|s| (s.station.clone(), s.title.clone())).collect();
         assert_eq!(songs, [("Jazz FM".to_string(), "A - One".to_string()), ("Jazz FM".into(), "B - Two".into())]);
+    }
+
+    #[test]
+    fn a_song_still_on_after_a_stop_is_not_handed_over_twice() {
+        let (mut e, library, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Play(vec![station(7)], 0));
+        e.step();
+        library.live.lock().unwrap().clone().unwrap().say("A - One");
+        e.station_tick();
+        e.stop();
+        e.handle(Cmd::Toggle);
+        library.live.lock().unwrap().clone().unwrap().say("A - One");
+        e.station_tick();
+        library.live.lock().unwrap().clone().unwrap().say("B - Two");
+        e.station_tick();
+        e.stop();
+        let titles: Vec<String> = lock(&e.status).live_songs.iter().map(|s| s.title.clone()).collect();
+        assert_eq!(titles, ["A - One", "B - Two"]);
     }
 
     #[test]

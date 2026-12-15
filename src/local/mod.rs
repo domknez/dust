@@ -20,6 +20,7 @@ mod playlists;
 mod source;
 mod watch;
 
+pub use library::UNKNOWN_ARTIST;
 pub use source::ID;
 
 use crate::db::Db;

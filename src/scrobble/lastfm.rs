@@ -116,6 +116,9 @@ fn song_params(song: &Scrobble, i: Option<usize>) -> Vec<(String, String)> {
     }
     if i.is_some() {
         params.push((name("timestamp"), song.at.to_string()));
+        if !song.chosen {
+            params.push((name("chosenByUser"), "0".into()));
+        }
     }
     params
 }
@@ -150,7 +153,7 @@ mod tests {
 
     #[test]
     fn songs_become_indexed_parameters() {
-        let song = Scrobble { artist: "A".into(), title: "T".into(), album: String::new(), duration: Some(200), at: 1700 };
+        let song = Scrobble { artist: "A".into(), title: "T".into(), album: String::new(), duration: Some(200), at: 1700, chosen: true };
         let params = song_params(&song, Some(3));
         assert_eq!(
             params,
@@ -161,6 +164,8 @@ mod tests {
                 ("timestamp[3]".into(), "1700".into())
             ]
         );
+        let radio = song_params(&Scrobble { chosen: false, duration: None, ..song }, Some(0));
+        assert!(radio.contains(&("chosenByUser[0]".into(), "0".into())), "a station picked it");
     }
 
     #[test]

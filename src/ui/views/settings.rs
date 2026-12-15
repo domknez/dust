@@ -434,7 +434,11 @@ impl App {
             None if !crate::scrobble::lastfm::available() => {
                 info_row(ui, Some(Icon::Globe), "Last.fm", "Not available in this build of dust")
             }
-            None if s.lastfm_load.is_loading() => info_row(ui, Some(Icon::Globe), "Last.fm", "Allow dust on last.fm, in your browser…"),
+            None if s.lastfm_load.is_loading() => {
+                if action_row(ui, Icon::Globe, "Last.fm", "Allow dust on last.fm, in your browser…", "Cancel") {
+                    acts.push(Action::Scrobble(ScrobbleAction::CancelLastFm));
+                }
+            }
             None => {
                 if action_row(ui, Icon::Globe, "Last.fm", "Sign in on last.fm, in your browser", "Connect…") {
                     acts.push(Action::Scrobble(ScrobbleAction::ConnectLastFm));

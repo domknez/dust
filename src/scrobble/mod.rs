@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const FILE: &str = "scrobbles.json";
 /// How long scrobbles not yet taken are kept.
@@ -42,6 +42,8 @@ pub struct Scrobble {
     pub duration: Option<u32>,
     /// When it began, Unix seconds.
     pub at: u64,
+    /// Picked by the listener (false: a radio station played it).
+    pub chosen: bool,
 }
 
 /// Why a service didn't take a call.
@@ -72,13 +74,19 @@ pub fn of_played(played: &Played) -> Option<Scrobble> {
     if played.source != crate::local::ID.key || !t.is_song() || t.duration <= MIN_LENGTH {
         return None;
     }
+    // A file with no artist tag isn't sent under a made-up name.
+    let artist = t.artists.first().map_or_else(|| t.artist.clone(), |a| a.name.clone());
+    if artist.is_empty() || artist == crate::local::UNKNOWN_ARTIST {
+        return None;
+    }
     let needed = (u64::from(t.duration) / 2).min(ENOUGH);
     (played.heard_secs >= needed).then(|| Scrobble {
-        artist: t.artists.first().map_or_else(|| t.artist.clone(), |a| a.name.clone()),
+        artist,
         title: t.title.clone(),
         album: t.album.clone(),
         duration: Some(t.duration),
         at: played.started_unix,
+        chosen: true,
     })
 }
 
@@ -98,7 +106,7 @@ pub fn now_playing_live(station: &str, title: &str) -> Option<Scrobble> {
     if named(artist) || named(title) {
         return None;
     }
-    Some(Scrobble { artist: artist.into(), title: title.into(), album: String::new(), duration: None, at: 0 })
+    Some(Scrobble { artist: artist.into(), title: title.into(), album: String::new(), duration: None, at: 0, chosen: false })
 }
 
 // ------------------------------------------------------------------ services
@@ -138,24 +146,27 @@ impl Service for ListenBrainz {
     }
 }
 
-/// The services signed in to: Last.fm's session key, ListenBrainz's token.
+/// The services signed in to: Last.fm's session key, ListenBrainz's token, each
+/// with the user's name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Accounts {
-    pub lastfm: Option<String>,
-    pub listenbrainz: Option<String>,
+    pub lastfm: Option<(String, String)>,
+    pub listenbrainz: Option<(String, String)>,
 }
 
 // ------------------------------------------------------------------ waiting
 
-/// Scrobbles not yet taken, per service.
+/// Scrobbles not yet taken, per service, and whose they are.
 #[derive(Debug, Default, PartialEq)]
 struct Waiting {
     lastfm: Vec<Scrobble>,
     listenbrainz: Vec<Scrobble>,
+    lastfm_user: Option<String>,
+    listenbrainz_user: Option<String>,
 }
 
 fn encode(s: &Scrobble) -> Value {
-    json!({"artist": s.artist, "title": s.title, "album": s.album, "duration": s.duration, "at": s.at})
+    json!({"artist": s.artist, "title": s.title, "album": s.album, "duration": s.duration, "at": s.at, "chosen": s.chosen})
 }
 
 fn decode(v: &Value) -> Option<Scrobble> {
@@ -165,6 +176,7 @@ fn decode(v: &Value) -> Option<Scrobble> {
         album: v["album"].as_str().unwrap_or_default().into(),
         duration: v["duration"].as_u64().map(|d| d as u32),
         at: v["at"].as_u64()?,
+        chosen: v["chosen"].as_bool().unwrap_or(true),
     })
 }
 
@@ -172,13 +184,24 @@ impl Waiting {
     fn load(file: Option<&PathBuf>) -> Waiting {
         let v: Value = file.and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(decode).collect()).unwrap_or_default();
-        Waiting { lastfm: list("lastfm"), listenbrainz: list("listenbrainz") }
+        let user = |k: &str| v[k].as_str().map(str::to_string);
+        Waiting {
+            lastfm: list("lastfm"),
+            listenbrainz: list("listenbrainz"),
+            lastfm_user: user("lastfm_user"),
+            listenbrainz_user: user("listenbrainz_user"),
+        }
     }
 
     fn save(&self, file: Option<&PathBuf>) {
         let Some(file) = file else { return };
         let list = |l: &[Scrobble]| l.iter().map(encode).collect::<Vec<_>>();
-        let v = json!({"lastfm": list(&self.lastfm), "listenbrainz": list(&self.listenbrainz)});
+        let v = json!({
+            "lastfm": list(&self.lastfm),
+            "listenbrainz": list(&self.listenbrainz),
+            "lastfm_user": self.lastfm_user,
+            "listenbrainz_user": self.listenbrainz_user,
+        });
         if let Err(e) = crate::atomic_file::write(file, v.to_string()) {
             log_warn!("scrobbles not kept: {e}");
         }
@@ -263,39 +286,51 @@ fn unix_now() -> u64 {
 
 fn run(rx: &Receiver<Message>, file: Option<PathBuf>, mut accounts: Accounts, health: &Mutex<Health>) {
     let mut waiting = Waiting::load(file.as_ref());
+    // When sending last failed in a way that may pass: tried again a minute on.
+    let mut failed_at: Option<Instant> = None;
+    let mut first = true;
     loop {
-        let message = match rx.recv_timeout(RETRY) {
-            Ok(m) => Some(m),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let message = if first {
+            // What waited from the last run goes at once.
+            first = false;
+            None
+        } else {
+            match rx.recv_timeout(RETRY) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         };
-        let services: Vec<(Box<dyn Service>, bool)> = [
-            accounts.lastfm.clone().map(|k| (Box::new(LastFm(k)) as Box<dyn Service>, true)),
-            accounts.listenbrainz.clone().map(|t| (Box::new(ListenBrainz(t)) as Box<dyn Service>, false)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let mut send = false;
         match message {
             Some(Message::Accounts(new)) => {
-                // Signed out of one: what waited for it goes.
-                if new.lastfm.is_none() {
-                    waiting.lastfm.clear();
+                let mut guard = health.lock().unwrap_or_else(PoisonError::into_inner);
+                let health = &mut *guard;
+                // Signed in as someone else: what waited for the one before goes.
+                // Signed out, it waits for them to sign in again.
+                for (account, list, user, error) in [
+                    (&new.lastfm, &mut waiting.lastfm, &mut waiting.lastfm_user, &mut health.lastfm),
+                    (&new.listenbrainz, &mut waiting.listenbrainz, &mut waiting.listenbrainz_user, &mut health.listenbrainz),
+                ] {
+                    if let Some((_, name)) = account {
+                        if user.as_deref() != Some(name.as_str()) {
+                            list.clear();
+                            *user = Some(name.clone());
+                        }
+                        *error = None;
+                    }
                 }
-                if new.listenbrainz.is_none() {
-                    waiting.listenbrainz.clear();
-                }
+                drop(guard);
                 accounts = new;
                 waiting.save(file.as_ref());
-                continue;
+                send = true;
             }
             Some(Message::NowPlaying(song)) => {
-                for (service, _) in &services {
+                for (service, _) in services(&accounts) {
                     if let Err(e) = service.now_playing(&song) {
                         log_debug!("now playing not told: {e}");
                     }
                 }
-                continue;
             }
             Some(Message::Scrobble(song)) => {
                 if accounts.lastfm.is_some() {
@@ -305,27 +340,46 @@ fn run(rx: &Receiver<Message>, file: Option<PathBuf>, mut accounts: Accounts, he
                     waiting.listenbrainz.push(song);
                 }
                 waiting.save(file.as_ref());
+                send = true;
             }
-            None if waiting.lastfm.is_empty() && waiting.listenbrainz.is_empty() => continue,
             None => {}
+        }
+        let due = failed_at.is_none_or(|at| at.elapsed() >= RETRY);
+        if !(send || due) || (waiting.lastfm.is_empty() && waiting.listenbrainz.is_empty()) {
+            continue;
         }
         let now = unix_now();
         let mut changed = false;
-        for (service, is_lastfm) in &services {
-            let list = if *is_lastfm { &mut waiting.lastfm } else { &mut waiting.listenbrainz };
+        failed_at = None;
+        for (service, is_lastfm) in services(&accounts) {
+            let list = if is_lastfm { &mut waiting.lastfm } else { &mut waiting.listenbrainz };
+            if list.is_empty() {
+                continue;
+            }
             let (did, failed) = flush(list, service.as_ref(), now);
             changed |= did;
-            let mut health = health.lock().unwrap_or_else(PoisonError::into_inner);
-            let slot = if *is_lastfm { &mut health.lastfm } else { &mut health.listenbrainz };
             if let Some(e) = &failed {
                 log_warn!("scrobbling: {e}");
+                failed_at = Some(Instant::now());
             }
-            *slot = failed.map(|e| e.to_string());
+            let mut health = health.lock().unwrap_or_else(PoisonError::into_inner);
+            *(if is_lastfm { &mut health.lastfm } else { &mut health.listenbrainz }) = failed.map(|e| e.to_string());
         }
         if changed {
             waiting.save(file.as_ref());
         }
     }
+}
+
+/// The services signed in to (and whether each is Last.fm).
+fn services(accounts: &Accounts) -> Vec<(Box<dyn Service>, bool)> {
+    [
+        accounts.lastfm.clone().map(|(key, _)| (Box::new(LastFm(key)) as Box<dyn Service>, true)),
+        accounts.listenbrainz.clone().map(|(token, _)| (Box::new(ListenBrainz(token)) as Box<dyn Service>, false)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 #[cfg(test)]
@@ -352,6 +406,9 @@ mod tests {
         assert!(of_played(&played("local", 30, 30)).is_none(), "too short to count");
         assert!(of_played(&played("deezer", 200, 200)).is_none(), "Deezer scrobbles its own");
         assert!(of_played(&played("navidrome", 200, 200)).is_none(), "and the server its own");
+        let mut untagged = played("local", 200, 200);
+        untagged.track.artists = vec![ArtistRef { id: "unknown artist".into(), name: crate::local::UNKNOWN_ARTIST.into() }];
+        assert!(of_played(&untagged).is_none(), "no artist tag: not sent under a made-up name");
         let s = of_played(&played("local", 200, 150)).unwrap();
         assert_eq!((s.artist.as_str(), s.duration, s.at), ("A", Some(200), 1000), "the main artist");
     }
@@ -388,7 +445,9 @@ mod tests {
     }
 
     fn songs(ats: &[u64]) -> Vec<Scrobble> {
-        ats.iter().map(|&at| Scrobble { artist: "A".into(), title: "T".into(), album: String::new(), duration: None, at }).collect()
+        ats.iter()
+            .map(|&at| Scrobble { artist: "A".into(), title: "T".into(), album: String::new(), duration: None, at, chosen: true })
+            .collect()
     }
 
     #[test]
@@ -417,7 +476,9 @@ mod tests {
         let file = dir.join(FILE);
         let waiting = Waiting {
             lastfm: songs(&[1, 2]),
-            listenbrainz: vec![Scrobble { duration: Some(200), album: "R".into(), ..songs(&[3])[0].clone() }],
+            listenbrainz: vec![Scrobble { duration: Some(200), album: "R".into(), chosen: false, ..songs(&[3])[0].clone() }],
+            lastfm_user: Some("me".into()),
+            listenbrainz_user: None,
         };
         waiting.save(Some(&file));
         assert_eq!(Waiting::load(Some(&file)), waiting);

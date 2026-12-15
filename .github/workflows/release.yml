@@ -27,9 +27,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # dust's Last.fm API secret, built into the released apps (a build without it
-  # can't sign in to Last.fm; ListenBrainz needs none).
-  LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
 
 jobs:
   version:
@@ -78,6 +75,7 @@ jobs:
           echo "MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Build, sign and package
         env:
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -129,6 +127,10 @@ jobs:
           exit 1
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
+        env:
+          # dust's Last.fm API secret, built into the app (without it, Last.fm
+          # can't be signed in to; ListenBrainz needs none).
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
       - name: Package
         run: |
           name="dust-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}"
@@ -154,6 +156,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
+        env:
+          # dust's Last.fm API secret, built into the app (without it, Last.fm
+          # can't be signed in to; ListenBrainz needs none).
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
       - name: Package
         shell: bash
         run: |

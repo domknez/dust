@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn listens_are_sent_as_listenbrainz_reads_them() {
-        let song = Scrobble { artist: "A".into(), title: "T".into(), album: "R".into(), duration: Some(200), at: 1700 };
+        let song = Scrobble { artist: "A".into(), title: "T".into(), album: "R".into(), duration: Some(200), at: 1700, chosen: true };
         let body = payload("single", std::slice::from_ref(&song));
         assert_eq!(body["listen_type"], "single");
         let listen = &body["payload"][0];
