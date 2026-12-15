@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 const API: &str = "https://ws.audioscrobbler.com/2.0/";
-const KEY: &str = "5183b4daee3d5817d577e38b8a71f71a";
+const KEY: &str = "73520f2985ffbe650fa5dd25b36a41d5";
 /// The most scrobbles in one call.
 pub const BATCH: usize = 50;
 
