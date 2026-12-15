@@ -259,13 +259,20 @@ fn unsupported(what: &str) -> Error {
 /// Pictures come from the source that named them.
 impl ArtResolver for Shared {
     fn art_url(&self, art: &Art, size: u32) -> String {
-        (**self).art_url(art, size)
+        match crate::radio::art_url(art) {
+            Some(url) => url.to_string(),
+            None => (**self).art_url(art, size),
+        }
     }
 }
 
 /// The player's view of a source.
 impl Library for Shared {
+    /// Radio stations play whatever the source.
     fn open(&self, track: &Track, quality: Quality, at: f64) -> std::result::Result<Box<dyn Playback>, OpenError> {
+        if track.is_radio() {
+            return crate::radio::open(track, at);
+        }
         (**self).open(track, quality, at)
     }
 

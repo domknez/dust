@@ -160,6 +160,22 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   change, a like or follow) shows briefly in the bottom right corner
 - **Streamed, not stored:** audio is decoded on the fly — nothing is written to disk
 
+**Radio** (every source)
+
+- **Internet radio:** the Radio page (sidebar) lists stations from
+  [Radio Browser](https://www.radio-browser.info), an open directory of tens of thousands
+  of them, no account needed: *Popular*, by *Genre*, by *Country* (yours first) or found
+  by name. A click plays a station live; the heart keeps it in *Favourites*
+  (`radio.json` next to the settings, so they play even when the directory doesn't
+  answer)
+- **What's on:** the song a station says it's playing shows as the track (player bar,
+  full-screen player, mini player, notifications, the system's media controls), with
+  the station's name under it; *LIVE* in place of the times, as there's nothing to seek.
+  Paused and played again, a station picks up live rather than where it was paused, and
+  a dropped stream is connected again. MP3, AAC and Ogg streams play (not HLS)
+- Stations aren't songs of the source: they're not liked, banned, mixed or reported, and
+  stay out of the play history
+
 **Listening anywhere**
 
 - **AirPlay 2 and AirPlay 1** output with automatic discovery and a *Play on* picker that shows each speaker's
@@ -426,7 +442,9 @@ Choices are saved in `settings.conf` in your config directory
 (`~/Library/Application Support/dust` on macOS, `%APPDATA%\dust` on Windows,
 `~/.config/dust` on Linux).
 Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidrome.json`
-for the server) and comes back paused when dust starts. The play history, the local
+for the server) and comes back paused when dust starts. Favourite radio stations are in
+`radio.json`; Radio Browser is asked only while the Radio page is used, and told which
+station was played (that's how its *Popular* list works). The play history, the local
 files' library, their likes and *Don't play this* are kept in `dust.db` (SQLite) in the same folder; the
 history there has every play. It's copied once a day to `backups/dust.db`, and a
 damaged database is replaced with that copy. A sync folder never holds the database: computers share
@@ -544,6 +562,9 @@ src/
 │                      source.rs makes them a Source
 ├── media/             decoding any source's byte stream: container reader, decoder, seeks,
 │                      stall-proof network reads
+├── radio/             internet radio for every source: the Radio Browser directory
+│                      (browser.rs), live streams with reconnects (stream.rs), what a
+│                      station says is on (icy.rs), favourites
 ├── player/            playback engine thread, queue (pure, tested), listen tracking (also what
 │                      the play history keeps), saved queue,
 │                      opening the next track ahead (preload.rs), dsp/ (equalizer, crossfade,

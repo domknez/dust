@@ -229,7 +229,7 @@ impl App {
         });
         if let Thing::Track(track) = &entry.thing
             && here
-            && !track.is_episode()
+            && track.is_song()
         {
             let what = Likeable::Track(track.id.clone());
             let liked = self.library.likes.likes.contains(&what);

@@ -86,7 +86,7 @@ pub fn guest_state(status: &Status, view: &View) -> Value {
 
 /// What a search found that a guest may add: songs that play now.
 pub fn found(tracks: &[Track]) -> Vec<&Track> {
-    tracks.iter().filter(|t| t.available && !t.is_episode()).take(FOUND).collect()
+    tracks.iter().filter(|t| t.available && t.is_song()).take(FOUND).collect()
 }
 
 /// The songs a search found, for the page.

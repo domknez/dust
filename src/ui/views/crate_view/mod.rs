@@ -107,7 +107,7 @@ impl App {
 
     /// Saving the track playing, with the Flow it came from.
     fn save_playing(&self, st: &Status) -> Option<Action> {
-        let track = st.track.as_ref().filter(|t| !t.is_episode())?;
+        let track = st.track.as_ref().filter(|t| t.is_song())?;
         let from = st.flow.as_ref().map(|f| flow_label(f, !self.features().flow)).unwrap_or_default();
         Some(Action::SaveToCrate(Thing::Track(track.clone()), from))
     }

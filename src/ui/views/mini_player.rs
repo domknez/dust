@@ -119,8 +119,12 @@ impl App {
                 }
                 let line = pos2(x, cy + 10.0);
                 if compact {
-                    let times = format!("{} / {}", mmss(st.position), mmss(track.duration as f64));
-                    text_left(ui.painter(), line, &times, ty::META, p.dim, width);
+                    if track.is_radio() {
+                        super::player_bar::live_label(ui, line, egui::Align2::LEFT_CENTER);
+                    } else {
+                        let times = format!("{} / {}", mmss(st.position), mmss(track.duration as f64));
+                        text_left(ui.painter(), line, &times, ty::META, p.dim, width);
+                    }
                 } else {
                     // "Artist · on Office" while a speaker plays.
                     let (artist, end) = widgets::artist_links(ui, line, &track.artists, &track.artist, ty::SECONDARY, p.dim, p.text, width);

@@ -17,6 +17,7 @@ mod player_bar;
 mod playlists;
 mod profile_picker;
 mod queue;
+mod radio;
 mod results;
 mod settings;
 mod sidebar;

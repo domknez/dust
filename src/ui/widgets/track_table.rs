@@ -224,7 +224,7 @@ fn track_row(
     };
     painter.text(pos2(columns.time, cy), Align2::RIGHT_CENTER, time, ty::META.font(), time_color);
     // Heart: always shown when liked, on hover otherwise (songs only).
-    if !track.is_episode() && (liked || hovered) && heart_at(ui, pos2(columns.heart, cy), ("row", i), liked, 15.0).clicked() {
+    if track.is_song() && (liked || hovered) && heart_at(ui, pos2(columns.heart, cy), ("row", i), liked, 15.0).clicked() {
         acts.push(Action::ToggleLike(Likeable::Track(track.id.clone())));
     }
 
@@ -259,7 +259,7 @@ fn track_row(
     let target = MenuTarget {
         count: picked.len(),
         playable: picked.iter().any(|&k| table.tracks[k].available),
-        music: picked.iter().any(|&k| !table.tracks[k].is_episode()),
+        music: picked.iter().any(|&k| table.tracks[k].is_song()),
     };
     if !target.playable && !menu.removable {
         return;

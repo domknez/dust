@@ -47,6 +47,7 @@ mod palette;
 mod playlist_edit;
 mod playlist_file;
 mod plays;
+mod radio;
 mod release_watch;
 mod remote;
 mod selection;

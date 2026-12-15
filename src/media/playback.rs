@@ -64,6 +64,10 @@ pub trait Playback: Send {
     fn skip_to(&mut self, t: f64);
     /// A fresh stream of the same track starting at `at`.
     fn reopen(&self, at: f64) -> Result<Box<dyn Playback>, OpenError>;
+    /// What a radio station says is playing, for a station's stream.
+    fn live(&self) -> Option<std::sync::Arc<crate::radio::Live>> {
+        None
+    }
 }
 
 #[cfg(test)]

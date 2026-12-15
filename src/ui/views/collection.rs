@@ -118,7 +118,7 @@ impl App {
     /// Save the list on screen into Downloads as `format`.
     pub(in crate::ui) fn export_list(&mut self, ctx: &egui::Context, format: Format) {
         let title = self.header().title;
-        let tracks: Vec<_> = self.browse.tracks.iter().filter(|t| !t.is_episode()).cloned().collect();
+        let tracks: Vec<_> = self.browse.tracks.iter().filter(|t| t.is_song()).cloned().collect();
         if tracks.is_empty() {
             self.toasts.info(ctx, "Nothing to export: the list has no songs");
             return;
@@ -156,6 +156,7 @@ impl App {
             | View::Channel(_)
             | View::Lyrics
             | View::Crate
+            | View::Radio
             | View::Results(_) => Header::default(),
         }
     }

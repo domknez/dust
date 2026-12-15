@@ -4,7 +4,7 @@
 //! server's `queue-navidrome.json`).
 
 use super::{Flow, Status};
-use crate::model::{Art, ArtistRef, DeezerSong, Episode, FileSong, Origin, ServerSong, Track, TrackId};
+use crate::model::{Art, ArtistRef, DeezerSong, Episode, FileSong, Origin, ServerSong, Station, Track, TrackId};
 use crate::settings;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -110,11 +110,12 @@ fn decode(v: &Value) -> Option<Saved> {
 /// server. Files from 0.19 and before have a number standing for a server song's id
 /// too; its real one is `server.id`, which is still written.
 pub(crate) fn encode_track(t: &Track) -> Value {
-    let (song, episode, server, file) = match &t.origin {
-        Origin::Deezer(song) => (Some(song), None, None, None),
-        Origin::Episode(episode) => (None, Some(episode), None, None),
-        Origin::Server(server) => (None, None, Some(server), None),
-        Origin::File(file) => (None, None, None, Some(file)),
+    let (song, episode, server, file, station) = match &t.origin {
+        Origin::Deezer(song) => (Some(song), None, None, None, None),
+        Origin::Episode(episode) => (None, Some(episode), None, None, None),
+        Origin::Server(server) => (None, None, Some(server), None, None),
+        Origin::File(file) => (None, None, None, Some(file), None),
+        Origin::Radio(station) => (None, None, None, None, Some(station)),
     };
     let mut v = json!({
         "id": t.id.as_str().parse::<u64>().map_or_else(|_| json!(t.id.as_str()), Value::from),
@@ -140,7 +141,39 @@ pub(crate) fn encode_track(t: &Track) -> Value {
     if let Some(file) = file {
         v["file"] = json!({"suffix": file.suffix});
     }
+    // Only for radio stations (0.53 and later).
+    if let Some(station) = station {
+        v["radio"] = encode_station(station);
+    }
     v
+}
+
+/// A radio station as saved (in the queue, and in the favourites).
+pub(crate) fn encode_station(s: &Station) -> Value {
+    json!({
+        "uuid": s.uuid,
+        "url": s.url,
+        "homepage": s.homepage,
+        "country": s.country,
+        "tags": s.tags,
+        "codec": s.codec,
+        "bitrate": s.bitrate,
+    })
+}
+
+/// None without a stream to play.
+pub(crate) fn decode_station(v: &Value) -> Option<Station> {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let url = s("url");
+    (!url.is_empty()).then(|| Station {
+        uuid: s("uuid"),
+        url,
+        homepage: s("homepage"),
+        country: s("country"),
+        tags: v["tags"].as_array().map(|t| t.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+        codec: s("codec"),
+        bitrate: v["bitrate"].as_u64().unwrap_or(0) as u32,
+    })
 }
 
 pub(crate) fn decode_track(v: &Value) -> Option<Track> {
@@ -164,11 +197,13 @@ pub(crate) fn decode_track(v: &Value) -> Option<Track> {
         _ => return None,
     };
     let file = v["file"].as_object().map(|f| FileSong { suffix: f.get("suffix").and_then(Value::as_str).unwrap_or_default().to_string() });
-    let origin = match (server, episode, file) {
-        (Some((_, server)), _, _) => Origin::Server(server),
-        (None, Some(episode), _) => Origin::Episode(episode),
-        (None, None, Some(file)) => Origin::File(file),
-        (None, None, None) => {
+    let station = v["radio"].is_object().then(|| decode_station(&v["radio"])).flatten();
+    let origin = match (server, episode, file, station) {
+        (Some((_, server)), _, _, _) => Origin::Server(server),
+        (None, Some(episode), _, _) => Origin::Episode(episode),
+        (None, None, Some(file), _) => Origin::File(file),
+        (None, None, None, Some(station)) => Origin::Radio(Box::new(station)),
+        (None, None, None, None) => {
             let fallback = v["fallback"].as_object().and_then(|f| Some((f.get("id")?.as_u64()?, f.get("token")?.as_str()?.to_string())));
             Origin::Deezer(DeezerSong { token: s("token"), fallback })
         }
@@ -202,8 +237,8 @@ fn legacy_art(cover: &str, origin: &Origin) -> Option<Art> {
     match origin {
         Origin::Server(_) => Art::new(cover.strip_prefix("sub:").unwrap_or(cover)),
         _ if cover.is_empty() => None,
-        // Local files came after `art`.
-        Origin::File(_) => None,
+        // Local files and radio came after `art`.
+        Origin::File(_) | Origin::Radio(_) => None,
         Origin::Episode(_) => Art::new(format!("talk/{cover}")),
         Origin::Deezer(_) => Art::new(format!("cover/{cover}")),
     }
@@ -253,6 +288,28 @@ mod tests {
         assert_eq!((back.tracks, back.index, back.position), (vec![track(2)], 0, 0.0), "the last one left, from its start");
         saved["tracks"][1] = json!("not a track");
         assert_eq!(decode(&saved), None, "nothing left to play");
+    }
+
+    #[test]
+    fn radio_stations_keep_their_stream() {
+        let station = Station {
+            uuid: "960e57c5-0601-11e8-ae97-52543be04c81".into(),
+            url: "https://stream.example/jazz.mp3".into(),
+            homepage: "https://jazz.example".into(),
+            country: "HR".into(),
+            tags: vec!["jazz".into(), "smooth".into()],
+            codec: "MP3".into(),
+            bitrate: 128,
+        };
+        let radio = Track {
+            id: TrackId::new("radio:960e57c5-0601-11e8-ae97-52543be04c81"),
+            title: "Jazz FM".into(),
+            duration: 0,
+            art: Art::new("radio:https://jazz.example/logo.png"),
+            origin: Origin::Radio(Box::new(station)),
+            ..track(9)
+        };
+        assert_eq!(decode_track(&encode_track(&radio)), Some(radio));
     }
 
     #[test]

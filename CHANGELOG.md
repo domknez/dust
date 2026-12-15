@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Radio: a new page (sidebar) with internet radio stations from the Radio Browser
+  directory, with any source: popular, by genre, by country or found by name, and
+  favourites. The song a station is playing shows as the track (player, mini player,
+  notifications, media controls), with *LIVE* in place of the times; a paused station
+  picks up live, and a dropped stream is connected again
+
 ## 0.51.0 (2026-12-14)
 
 - Local files get Flow in place of Radio: endless play picked by what you like, play

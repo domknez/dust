@@ -65,8 +65,8 @@ impl App {
             hint(ui, "Play something to see its lyrics");
             return;
         };
-        if track.is_episode() {
-            hint(ui, "Podcasts don't have lyrics");
+        if !track.is_song() {
+            hint(ui, if track.is_radio() { "Radio stations don't have lyrics" } else { "Podcasts don't have lyrics" });
             return;
         }
         self.load_lyrics(&track.id);

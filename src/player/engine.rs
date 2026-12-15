@@ -372,6 +372,10 @@ impl Engine {
             if seek_back {
                 self.reposition(pos);
             }
+        } else if self.queue.current().is_some_and(Track::is_radio) {
+            // Live: on from now, not from where it was paused.
+            log_debug!("resume a station: connecting again");
+            self.start_track(0.0);
         } else {
             log_debug!("resume");
             self.playing = true;
@@ -652,9 +656,10 @@ impl Engine {
 
     /// Start counting the current stream as a listen of `track`.
     fn start_listen(&mut self, track: &Track) {
-        // Podcast episodes aren't songs: a source's listen reports (Deezer's
-        // history and Flow, a server's play counts, Last.fm) are for songs only.
-        let Some(stream) = self.stream.as_ref().filter(|_| !track.is_episode()) else { return };
+        // Podcast episodes and radio stations aren't songs: a source's listen
+        // reports (Deezer's history and Flow, a server's play counts, Last.fm) are
+        // for songs only.
+        let Some(stream) = self.stream.as_ref().filter(|_| track.is_song()) else { return };
         let Some(source) = self.source.clone() else { return };
         let flow = self.queue.flow.clone();
         self.listens.start(self.library.as_deref(), source, stream.song_id(), stream.format(), track, flow);
@@ -896,6 +901,10 @@ impl Engine {
     }
 
     fn seek(&mut self, t: f64) {
+        // A station plays live: there's nowhere to go.
+        if self.queue.current().is_some_and(Track::is_radio) {
+            return;
+        }
         // Restored and not started yet: just move where play will begin.
         if self.stream.is_none()
             && let Some(at) = self.restored_at.as_mut()
@@ -1098,7 +1107,7 @@ impl Engine {
     /// out, else (or with no `gain`) not at all.
     fn level_of(&self, track: Option<&Track>) -> f32 {
         match track {
-            Some(t) if self.even_loudness => dsp::level_factor(t.gain.unwrap_or(if t.is_episode() { 0.0 } else { UNKNOWN_GAIN })),
+            Some(t) if self.even_loudness => dsp::level_factor(t.gain.unwrap_or(if !t.is_song() { 0.0 } else { UNKNOWN_GAIN })),
             _ => 1.0,
         }
     }
@@ -1240,6 +1249,13 @@ impl Engine {
             st.queue_version += 1;
         }
         st.flow = self.queue.flow.clone();
+        let live = self.stream.as_ref().and_then(|s| s.live()).and_then(|live| live.title());
+        // A station's new song shows at once, as the track playing.
+        let repaint = repaint || live != st.live;
+        if let (Some(title), Some(station)) = (&live, st.track.as_mut().filter(|t| t.is_radio())) {
+            *station = on_air(station, title);
+        }
+        st.live = live;
         drop(st);
         if self.playing != self.awake.is_some() {
             log_debug!("{} keeping the system awake", if self.playing { "start" } else { "stop" });
@@ -1269,6 +1285,18 @@ fn lock(status: &Mutex<Status>) -> std::sync::MutexGuard<'_, Status> {
     status.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A station as shown while it plays `live` ("Artist - Title"): the song's title
+/// and artist, the station's name as the album (the artist, when the station
+/// gives no artist).
+fn on_air(station: &Track, live: &str) -> Track {
+    let (artist, title) = crate::radio::split_title(live);
+    Track {
+        title: title.to_string(),
+        artist: artist.unwrap_or(&station.title).to_string(),
+        album: station.title.clone(),
+        ..station.clone()
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

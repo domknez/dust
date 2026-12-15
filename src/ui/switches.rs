@@ -24,11 +24,21 @@ pub enum Page {
     Explore,
     NewReleases,
     Discover,
+    Radio,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] =
-        [Page::Loved, Page::Playlists, Page::Albums, Page::Artists, Page::Podcasts, Page::Explore, Page::NewReleases, Page::Discover];
+    pub const ALL: [Page; 9] = [
+        Page::Loved,
+        Page::Playlists,
+        Page::Albums,
+        Page::Artists,
+        Page::Podcasts,
+        Page::Explore,
+        Page::NewReleases,
+        Page::Discover,
+        Page::Radio,
+    ];
 
     /// How it's kept in the settings file.
     pub fn key(self) -> &'static str {
@@ -41,6 +51,7 @@ impl Page {
             Page::Explore => "explore",
             Page::NewReleases => "new_releases",
             Page::Discover => "discover",
+            Page::Radio => "radio",
         }
     }
 
@@ -54,6 +65,7 @@ impl Page {
             Page::Explore => "Explore",
             Page::NewReleases => "New releases",
             Page::Discover => "Discover",
+            Page::Radio => "Radio",
         }
     }
 
@@ -67,6 +79,7 @@ impl Page {
             Page::Explore => View::Channel(Box::new(ChannelView::explore())),
             Page::NewReleases => View::Channel(Box::new(ChannelView::new_releases())),
             Page::Discover => View::Channel(Box::new(ChannelView::discover())),
+            Page::Radio => View::Radio,
         }
     }
 
@@ -86,6 +99,7 @@ impl Page {
             Page::Explore => Key::Num7,
             Page::NewReleases => Key::Num8,
             Page::Discover => Key::Num9,
+            Page::Radio => return None,
         })
     }
 }

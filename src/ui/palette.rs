@@ -114,7 +114,7 @@ impl App {
         let mut all = Vec::new();
 
         // The track playing.
-        if let Some(track) = st.track.as_ref().filter(|t| !t.is_episode()) {
+        if let Some(track) = st.track.as_ref().filter(|t| t.is_song()) {
             all.extend(playing_commands(self, track, features.track_mix));
         }
         // Pages: Home, the ones turned on, the Crate.
@@ -332,7 +332,7 @@ fn playing_commands(app: &App, track: &Track, mix: bool) -> Vec<Command> {
             vec![Action::TrackMenu(vec![t.clone()], TrackMenu::Mix)]
         }));
     }
-    if app.features().ban && !track.is_episode() {
+    if app.features().ban && track.is_song() {
         let entry = BanEntry::track(track);
         all.push(Command::new("Playing", format!("Don't play “{}”", track.title), move || {
             vec![Action::Ban(vec![entry.clone()], true)]

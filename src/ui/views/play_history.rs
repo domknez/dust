@@ -91,7 +91,7 @@ impl App {
                         let right = rect.right() - 8.0;
                         let liked_now = Likeable::Track(track.id.clone());
                         let liked = self.library.likes.likes.contains(&liked_now);
-                        if hovered && !track.is_episode() {
+                        if hovered && track.is_song() {
                             let heart = pos2(right - 10.0, rect.center().y);
                             if widgets::heart_at(ui, heart, ("history", i), liked, 14.0).clicked() {
                                 acts.push(Action::ToggleLike(liked_now));
@@ -113,8 +113,8 @@ impl App {
                                 painter.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, time, ty::META.font(), p.dim);
                             }
                         }
-                        let target = MenuTarget { count: 1, playable: track.available, music: !track.is_episode() };
-                        match widgets::track_menu(&resp, playlists, false, mix && !track.is_episode(), target) {
+                        let target = MenuTarget { count: 1, playable: track.available, music: track.is_song() };
+                        match widgets::track_menu(&resp, playlists, false, mix && track.is_song(), target) {
                             Some(TrackMenu::Crate) => acts.push(Action::SaveToCrate(Thing::Track(track.clone()), "History".into())),
                             Some(choice) => acts.push(Action::TrackMenu(vec![track.clone()], choice)),
                             None => {}

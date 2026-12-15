@@ -23,6 +23,7 @@ mod model;
 mod musicbrainz;
 mod output;
 mod player;
+mod radio;
 mod remote;
 mod settings;
 mod source;

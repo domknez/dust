@@ -16,8 +16,8 @@ const COVER_SIZE: u32 = 500;
 
 pub struct NowPlaying {
     controls: MediaControls,
-    /// Track id whose metadata was announced.
-    track: Option<TrackId>,
+    /// The track (id and title: a station's songs share its id) whose metadata was announced.
+    track: Option<(TrackId, String)>,
     /// Last announced state, position and when.
     state: State,
     position: f64,
@@ -34,7 +34,8 @@ impl NowPlaying {
 
     /// Mirror the player into the OS session; cheap when nothing changed.
     pub fn update(&mut self, covers: &Covers, st: &Status) {
-        let track_id = st.track.as_ref().map(|t| t.id.clone());
+        // A radio station's song changes under the same id.
+        let track_id = st.track.as_ref().map(|t| (t.id.clone(), t.title.clone()));
         if track_id != self.track {
             self.track = track_id;
             let metadata = match &st.track {
@@ -45,7 +46,7 @@ impl NowPlaying {
                         artist: Some(&t.artist),
                         album: Some(&t.album),
                         cover_url: cover.as_deref(),
-                        duration: Some(Duration::from_secs(t.duration.into())),
+                        duration: (t.duration > 0).then(|| Duration::from_secs(t.duration.into())),
                     };
                     self.controls.set_metadata(metadata)
                 }

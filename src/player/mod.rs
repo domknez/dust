@@ -209,6 +209,8 @@ pub struct Status {
     pub speed: f32,
     /// The endless Flow being played, if any.
     pub flow: Option<Flow>,
+    /// What the radio station playing says is on ("Artist - Title"), if it says.
+    pub live: Option<String>,
     pub output: String,
     pub error: Option<String>,
     /// Tracks heard since the UI last took them ([`PlayerHandle::take_played`]).

@@ -38,6 +38,10 @@ pub trait Opener: Send + Sync {
     fn seekable(&self) -> Option<Result<Box<dyn MediaSource>, OpenError>> {
         None
     }
+    /// What a radio station says is playing, for a station's stream.
+    fn live(&self) -> Option<Arc<crate::radio::Live>> {
+        None
+    }
 }
 
 /// What the decoder needs to know about a stream besides its bytes.
@@ -251,6 +255,10 @@ impl Playback for Stream {
 
     fn finished(&self) -> bool {
         self.eof
+    }
+
+    fn live(&self) -> Option<Arc<crate::radio::Live>> {
+        self.opener.live()
     }
 
     fn decode_next(&mut self, out: &mut Vec<i16>) -> Decoded {

@@ -83,7 +83,7 @@ impl App {
     fn save_playing_row(&self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
         let p = colors();
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
-        let track = st.track.as_ref().filter(|t| !t.is_episode());
+        let track = st.track.as_ref().filter(|t| t.is_song());
         let source = self.data_key();
         let saved = track.and_then(|t| self.crates.store.find(source, &Thing::Track(t.clone()))).is_some_and(|e| !e.heard);
         let enabled = track.is_some() && !saved;

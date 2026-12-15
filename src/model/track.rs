@@ -68,6 +68,25 @@ impl Track {
         matches!(self.origin, Origin::Episode(_))
     }
 
+    /// An internet radio station (playing live, with no end and no length).
+    pub fn is_radio(&self) -> bool {
+        matches!(self.origin, Origin::Radio(_))
+    }
+
+    /// A song of the source's (not a podcast episode, not a radio station): what
+    /// can be liked, banned, mixed and reported.
+    pub fn is_song(&self) -> bool {
+        !self.is_episode() && !self.is_radio()
+    }
+
+    /// The station, for a radio station.
+    pub fn station(&self) -> Option<&Station> {
+        match &self.origin {
+            Origin::Radio(s) => Some(s.as_ref()),
+            _ => None,
+        }
+    }
+
     /// The podcast episode details, for an episode.
     pub fn episode(&self) -> Option<&Episode> {
         match &self.origin {
@@ -118,6 +137,9 @@ pub enum Origin {
     Server(ServerSong),
     /// A file in the listener's music folders (the track's id is its path).
     File(FileSong),
+    /// An internet radio station, whatever the source (the track's id is
+    /// `radio:` and the station's id in the radio directory).
+    Radio(Box<Station>),
 }
 
 /// What Deezer needs to stream a song.
@@ -154,4 +176,24 @@ pub struct ServerSong {
 pub struct FileSong {
     /// File type (`mp3`, `flac`, `m4a`, ...), to pick a decoder.
     pub suffix: String,
+}
+
+/// An internet radio station, as the radio directory (Radio Browser) lists it. Its
+/// track's `title` is the station's name and its `art` the station's logo.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Station {
+    /// The directory's id for it (stable).
+    pub uuid: String,
+    /// The stream (or a `.pls` / `.m3u` naming it).
+    pub url: String,
+    /// The station's own web site; may be empty.
+    pub homepage: String,
+    /// Two-letter country code (`HR`); may be empty.
+    pub country: String,
+    /// Genres and such, as the directory has them ("jazz", "news").
+    pub tags: Vec<String>,
+    /// `MP3`, `AAC`, `OGG`, ...
+    pub codec: String,
+    /// kbps; 0 if not known.
+    pub bitrate: u32,
 }

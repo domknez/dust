@@ -46,6 +46,7 @@ impl App {
             }
             View::Lyrics => self.lyrics_page(ui, st, acts),
             View::Crate => self.crate_page(ui, acts),
+            View::Radio => self.radio_page(ui, st, acts),
             View::Results(_) => {
                 // Lent to the page for the frame rather than copied (it holds all
                 // the results); actions change the view only after the frame.

@@ -132,7 +132,7 @@ impl App {
             return;
         };
 
-        let lyrics = self.prefs.lyrics && !track.is_episode() && {
+        let lyrics = self.prefs.lyrics && track.is_song() && {
             self.load_lyrics(&track.id);
             self.lyrics_loaded(&track.id)
         };
@@ -181,8 +181,12 @@ impl App {
             let duration = f64::from(track.duration);
             let position = self.seek_drag.map_or(st.position, |f| f as f64 * duration).min(duration);
             let times_y = bar.bottom() + 12.0;
-            ui.painter().text(pos2(x, times_y), Align2::LEFT_CENTER, mmss(position), ty::META.font(), p.dim);
-            ui.painter().text(pos2(cover.right(), times_y), Align2::RIGHT_CENTER, mmss(duration), ty::META.font(), p.dim);
+            if track.is_radio() {
+                super::player_bar::live_label(ui, pos2(x, times_y), Align2::LEFT_CENTER);
+            } else {
+                ui.painter().text(pos2(x, times_y), Align2::LEFT_CENTER, mmss(position), ty::META.font(), p.dim);
+                ui.painter().text(pos2(cover.right(), times_y), Align2::RIGHT_CENTER, mmss(duration), ty::META.font(), p.dim);
+            }
             let controls = Rect::from_center_size(pos2(cover.center().x, times_y + 34.0), vec2(TRANSPORT_WIDTH, 44.0));
             if shown > 0.0 {
                 transport_buttons(ui, controls, st, true, acts);

@@ -25,6 +25,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub enum Action {
+    /// On the Radio page.
+    Radio(super::radio::RadioAction),
     // Pages
     /// Go to a page, remembering the current one for Back.
     Open(View),
@@ -251,6 +253,7 @@ impl App {
             self.toggle_stage(ctx);
         }
         match action {
+            Action::Radio(action) => self.radio_action(ctx, action),
             Action::Open(view) => self.open_view(view),
             Action::OpenSearch => self.open_search(),
             Action::Back => self.go_back(),
@@ -372,12 +375,12 @@ impl App {
                 }
             }
             TrackMenu::Crate => {
-                for track in tracks.into_iter().filter(|t| !t.is_episode()) {
+                for track in tracks.into_iter().filter(|t| t.is_song()) {
                     self.save_to_crate(ctx, Thing::Track(track), String::new());
                 }
             }
             TrackMenu::Ban => {
-                let entries = tracks.iter().filter(|t| !t.is_episode()).map(BanEntry::track).collect();
+                let entries = tracks.iter().filter(|t| t.is_song()).map(BanEntry::track).collect();
                 self.set_banned(entries, true);
             }
             TrackMenu::BanArtist => {

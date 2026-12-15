@@ -149,6 +149,8 @@ pub struct App {
     pub(super) releases: super::release_watch::Watch,
     /// Where podcast episodes were left.
     pub(super) episodes: super::episodes::Episodes,
+    /// The Radio page: favourite stations and the directory's lists.
+    pub(super) radio: super::radio::RadioState,
     /// A playlist being imported from a file.
     pub(super) importing: super::import::Importing,
     /// The command palette, while it's open.
@@ -265,6 +267,7 @@ impl App {
         let plays = Plays::load(db.clone(), Log::new("history", queues.dir(), sync_dir.as_ref()));
         let store = Crate::load(Log::new("crate", queues.dir(), sync_dir.as_ref()));
         let episodes = super::episodes::Episodes::load(queues.dir().map(std::path::Path::to_path_buf));
+        let radio = super::radio::RadioState::new(crate::radio::Favourites::load(queues.dir().map(std::path::Path::to_path_buf)));
         let starts = episodes.starts();
         if !starts.is_empty() {
             player.send(Cmd::EpisodeStarts(std::sync::Arc::new(starts)));
@@ -287,6 +290,7 @@ impl App {
             history_view: Default::default(),
             releases: Default::default(),
             episodes,
+            radio,
             importing: Default::default(),
             palette: None,
             status: None,
@@ -440,6 +444,7 @@ impl App {
                 library.favorite_shows.start(&self.jobs, move || client.favorite_shows())
             }
             View::Artists if library.followed.wants_load() => library.followed.start(&self.jobs, move || client.favorite_artists()),
+            View::Radio => self.show_radio(),
             View::Home | View::Albums | View::Podcasts | View::Artists | View::Lyrics | View::Crate | View::Results(_) => {}
             View::Artist(artist) => {
                 let id = artist.id.clone();
@@ -482,6 +487,7 @@ impl App {
             | View::Channel(_)
             | View::Lyrics
             | View::Crate
+            | View::Radio
             | View::Results(_) => {}
             View::Search if browse.search.trim().is_empty() => {}
             // A pasted link to the source opens what it points at instead of searching.

@@ -122,7 +122,7 @@ impl App {
                 }
             }
             Request::Ban { track, artist } => {
-                let Some(track) = find(&track).filter(|t| !t.is_episode()) else { return };
+                let Some(track) = find(&track).filter(|t| t.is_song()) else { return };
                 let entry = if artist { BanEntry::artist_of(&track) } else { Some(BanEntry::track(&track)) };
                 self.set_banned(entry.into_iter().collect(), true);
             }
@@ -150,7 +150,7 @@ impl App {
     fn remote_view(&self, st: &Status) -> View {
         let features = self.features();
         let track = st.track.as_ref();
-        let music = track.filter(|t| !t.is_episode());
+        let music = track.filter(|t| t.is_song());
         let cover = track.and_then(|t| t.art.as_ref()).and_then(|art| self.client.as_ref().map(|c| c.art_url(art, COVER)));
         let mut speakers = vec![Output::Local.name().to_string()];
         if self.prefs.airplay

@@ -81,7 +81,7 @@ impl Shown {
             // Menus take "&" for a mnemonic; "&&" shows one.
             line.replace('&', "&&")
         });
-        let can_love = track.is_some_and(|t| !t.is_episode());
+        let can_love = track.is_some_and(|t| t.is_song());
         Shown { playing, paused: !matches!(st.state, State::Playing | State::Loading), can_love, loved: can_love && loved }
     }
 }

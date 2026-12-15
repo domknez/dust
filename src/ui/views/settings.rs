@@ -114,7 +114,12 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Features, "Play history", "listening stats recap shuffle heard new to me", Needs::Nothing),
     (Section::Features, "Lyrics", "words", Needs::Nothing),
     (Section::Features, "Artist genres", "musicbrainz tags", Needs::Nothing),
-    (Section::Features, "Pages in the sidebar", "loved playlists albums artists podcasts explore new releases discover", Needs::Nothing),
+    (
+        Section::Features,
+        "Pages in the sidebar",
+        "loved playlists albums artists podcasts explore new releases discover radio stations",
+        Needs::Nothing,
+    ),
     (Section::Devices, "Look for AirPlay speakers", "speakers output play on this computer homepod", Needs::Nothing),
     (Section::Devices, "Phone remote", "qr code mobile control browser", Needs::Nothing),
     (

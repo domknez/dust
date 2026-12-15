@@ -124,7 +124,7 @@ impl App {
             // Episodes can't be liked.
             let what = Likeable::Track(track.id.clone());
             let liked = self.library.likes.likes.contains(&what);
-            if !track.is_episode() {
+            if track.is_song() {
                 if widgets::heart_at(ui, heart, "now-playing", liked, 16.0).clicked() {
                     acts.push(Action::ToggleLike(what));
                 }
@@ -223,7 +223,7 @@ impl App {
         if !ctx.input_mut(|i| i.consume_shortcut(&crate::ui::shortcuts::ADD_TO_RECENT)) {
             return;
         }
-        let Some(track) = st.track.as_ref().filter(|t| !t.is_episode()) else { return };
+        let Some(track) = st.track.as_ref().filter(|t| t.is_song()) else { return };
         let recent = self.prefs.recent_playlists.iter().find_map(|id| self.library.playlists.iter().find(|p| p.owned && p.id == *id));
         match recent {
             Some(playlist) => acts.push(Action::TrackMenu(vec![track.clone()], TrackMenu::AddTo(playlist.clone()))),
@@ -247,6 +247,10 @@ impl App {
         if end - start < 2.0 * TIME_WIDTH + 60.0 {
             return;
         }
+        if st.track.as_ref().is_some_and(Track::is_radio) {
+            live_label(ui, pos2(start, cy), Align2::LEFT_CENTER);
+            return;
+        }
         let duration = st.track.as_ref().map_or(0.0, |t| t.duration as f64);
         let position = self.seek_drag.map(|f| f as f64 * duration).unwrap_or(st.position).min(duration);
         let (font, color) = (ty::META.font(), colors().dim);
@@ -257,7 +261,11 @@ impl App {
     }
 
     /// Click or drag to seek; the position follows the drag until release.
+    /// Nothing for a radio station, which plays live.
     pub(in crate::ui) fn seek_slider(&mut self, ui: &mut Ui, slider: Rect, st: &Status, acts: &mut Actions) {
+        if st.track.as_ref().is_some_and(Track::is_radio) {
+            return;
+        }
         let duration = st.track.as_ref().map_or(0.0, |t| t.duration as f64);
         let position = self.seek_drag.map(|f| f as f64 * duration).unwrap_or(st.position).min(duration);
         ui.scope_builder(UiBuilder::new().max_rect(slider), |ui| {
@@ -383,6 +391,10 @@ pub fn speed_label(speed: f32) -> String {
     format!("{speed}×")
 }
 
+/// "● LIVE" where a track's times would be, for a radio station.
+pub(in crate::ui) fn live_label(ui: &Ui, at: egui::Pos2, align: Align2) {
+    ui.painter().text(at, align, "● LIVE", ty::META.font(), colors().accent);
+}
 #[cfg(test)]
 mod tests {
     use super::*;

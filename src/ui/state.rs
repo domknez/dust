@@ -24,6 +24,8 @@ pub enum View {
     Lyrics,
     /// Things saved to check out later.
     Crate,
+    /// Internet radio stations, whatever the source.
+    Radio,
     /// All of one kind of search result ("show all").
     Results(Box<ResultsView>),
 }
@@ -198,9 +200,9 @@ pub fn playable(mut tracks: Vec<Track>) -> Vec<Track> {
     tracks
 }
 
-/// The tracks of `tracks` that can go into a playlist: playable songs, no episodes.
+/// The tracks of `tracks` that can go into a playlist: playable songs, no episodes or stations.
 pub fn for_playlist(tracks: Vec<Track>) -> Vec<Track> {
-    playable(tracks).into_iter().filter(|t| !t.is_episode()).collect()
+    playable(tracks).into_iter().filter(|t| t.is_song()).collect()
 }
 
 /// The playable tracks of `tracks`, and where `start` lands among them (the next

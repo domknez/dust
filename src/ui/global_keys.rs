@@ -189,7 +189,7 @@ impl App {
 
     pub(super) fn global_key(&mut self, ctx: &egui::Context, key: GlobalKey, st: &Status) {
         log_debug!("global shortcut: {key:?}");
-        let music = st.track.as_ref().filter(|t| !t.is_episode());
+        let music = st.track.as_ref().filter(|t| t.is_song());
         match key {
             GlobalKey::Toggle => self.player.send(Cmd::Toggle),
             GlobalKey::Next => self.player.send(Cmd::Next),
