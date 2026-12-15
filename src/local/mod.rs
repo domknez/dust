@@ -8,6 +8,7 @@
 //! - [`flow`]: Flow, picked by what's liked, played and skipped
 //! - [`playlists`]: reading and writing `.m3u` / `.m3u8` files
 //! - [`source`]: the folders as a [`crate::source::Source`]
+//! - [`watch`]: noticing changes in the folders, to look through them again
 //!
 //! Ids: a track's is its file's full path, so it means the same after a restart
 //! and in other sources' play history; albums and artists are their names folded.
@@ -17,6 +18,7 @@ mod flow;
 mod library;
 mod playlists;
 mod source;
+mod watch;
 
 pub use source::ID;
 
@@ -68,6 +70,10 @@ struct Inner {
     /// "Don't play this", for these folders only.
     bans: Mutex<Banned>,
     scanning: AtomicBool,
+    /// A change came while a scan was going: look again once it ends.
+    again: AtomicBool,
+    /// Watching the folders for changes; stops with the folders.
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// The cache has been read (by the first scan, off the UI thread).
     cache_read: AtomicBool,
     progress: Progress,
@@ -80,10 +86,11 @@ pub struct Local(Arc<Inner>);
 
 impl Local {
     /// The folders; in the background, what the cache knows of them, then a
-    /// scan for changes.
+    /// scan for changes, and another each time they change.
     pub fn open(folders: Vec<PathBuf>, db: Db) -> Local {
         let local = Local::with_db(folders, Some(db));
         local.rescan();
+        watch::start(&local);
         local
     }
 
@@ -98,6 +105,8 @@ impl Local {
             likes: Mutex::new(likes),
             bans: Mutex::new(bans),
             scanning: AtomicBool::new(false),
+            again: AtomicBool::new(false),
+            watcher: Mutex::new(None),
             cache_read: AtomicBool::new(false),
             progress: Progress::default(),
             generation: AtomicU64::new(0),
@@ -122,10 +131,11 @@ impl Local {
     }
 
     /// Look through the folders again (in the background) for files added,
-    /// changed or gone; nothing if a scan is already going. The first one reads
-    /// the cache first, so the music is there before the scan ends.
+    /// changed or gone; if a scan is already going, once more after it. The first
+    /// one reads the cache first, so the music is there before the scan ends.
     pub fn rescan(&self) {
         if self.0.scanning.swap(true, Ordering::AcqRel) {
+            self.0.again.store(true, Ordering::Release);
             return;
         }
         self.0.progress.found.store(0, Ordering::Relaxed);
@@ -185,6 +195,9 @@ impl Local {
             if changed {
                 me.0.generation.fetch_add(1, Ordering::AcqRel);
             }
+            if me.0.again.swap(false, Ordering::AcqRel) {
+                me.rescan();
+            }
         });
     }
 
@@ -203,8 +216,10 @@ impl Local {
         self.0.generation.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Give up a scan going on (the folders are changing or being removed).
+    /// Give up a scan going on and stop watching (the folders are changing or
+    /// being removed).
     pub fn stop(&self) {
+        self.0.watcher.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.0.progress.cancel.store(true, Ordering::Relaxed);
     }
 

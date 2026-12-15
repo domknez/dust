@@ -9,6 +9,9 @@
   picks up live, and a dropped stream is connected again
 - The sidebar groups its pages: the source's (and its playlists) under its name, dust's
   own (Radio, the Crate) under DUST, kept at the bottom
+- Local files: changes in the music folders show by themselves while dust runs (music
+  added, retagged, moved or deleted), a few seconds after the copy ends; no need for
+  *Look for changes*
 
 ## 0.51.0 (2026-12-14)
 
