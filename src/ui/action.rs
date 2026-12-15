@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 pub enum Action {
     /// On the Radio page.
     Radio(super::radio::RadioAction),
+    /// Signing in to (or out of) Last.fm or ListenBrainz.
+    Scrobble(super::scrobbling::ScrobbleAction),
     // Pages
     /// Go to a page, remembering the current one for Back.
     Open(View),
@@ -254,6 +256,7 @@ impl App {
         }
         match action {
             Action::Radio(action) => self.radio_action(ctx, action),
+            Action::Scrobble(action) => self.scrobble_action(ctx, action),
             Action::Open(view) => self.open_view(view),
             Action::OpenSearch => self.open_search(),
             Action::Back => self.go_back(),

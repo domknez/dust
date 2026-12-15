@@ -50,6 +50,7 @@ mod plays;
 mod radio;
 mod release_watch;
 mod remote;
+mod scrobbling;
 mod selection;
 mod shortcuts;
 mod sources;

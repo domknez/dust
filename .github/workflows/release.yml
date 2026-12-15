@@ -27,6 +27,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # dust's Last.fm API secret, built into the released apps (a build without it
+  # can't sign in to Last.fm; ListenBrainz needs none).
+  LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
 
 jobs:
   version:

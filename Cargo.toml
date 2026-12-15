@@ -12,6 +12,7 @@ cpal = "0.18"
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard", "links", "wayland", "x11"] }
 fastrand = "2"
 keyring-core = "1"
+# Last.fm: its API calls are signed with an MD5 of their parameters.
 md-5 = "0.11"
 mdns-sd = { version = "0.21", default-features = false }
 rtrb = "0.4"

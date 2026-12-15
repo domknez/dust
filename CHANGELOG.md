@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Scrobbling to Last.fm and ListenBrainz (Settings → *Account* → *Scrobbling*) for what
+  no source reports: the songs radio stations play (once heard for a minute) and local
+  files (half heard, or four minutes), with "now playing". Last.fm signs in through
+  the browser, ListenBrainz with your token; scrobbles wait while offline. Deezer and
+  music servers keep scrobbling their own
+
 ## 0.52.0 (2026-12-15)
 
 - Radio: a new page (sidebar) with internet radio stations from the Radio Browser

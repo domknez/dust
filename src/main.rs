@@ -25,6 +25,7 @@ mod output;
 mod player;
 mod radio;
 mod remote;
+mod scrobble;
 mod settings;
 mod source;
 mod subsonic;

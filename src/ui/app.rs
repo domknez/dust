@@ -82,6 +82,8 @@ impl App {
     /// history turned off).
     pub(super) fn record_plays(&mut self) {
         let played = self.player.take_played();
+        // Scrobbled whether or not the history keeps them.
+        self.scrobble_played(&played);
         if !self.prefs.history_on {
             return;
         }
@@ -151,6 +153,8 @@ pub struct App {
     pub(super) episodes: super::episodes::Episodes,
     /// The Radio page: favourite stations and the directory's lists.
     pub(super) radio: super::radio::RadioState,
+    /// Last.fm and ListenBrainz: who's signed in, and the scrobbler.
+    pub(super) scrobbling: super::scrobbling::Scrobbling,
     /// A playlist being imported from a file.
     pub(super) importing: super::import::Importing,
     /// The command palette, while it's open.
@@ -245,6 +249,7 @@ impl App {
             let ctx = cc.egui_ctx.clone();
             super::notify::ask(move || ctx.request_repaint());
         }
+        app.start_scrobbling();
         app.start_sources();
         app
     }
@@ -291,6 +296,7 @@ impl App {
             releases: Default::default(),
             episodes,
             radio,
+            scrobbling: super::scrobbling::Scrobbling::off(),
             importing: Default::default(),
             palette: None,
             status: None,
@@ -690,6 +696,7 @@ impl App {
     fn poll_loads(&mut self, ctx: &egui::Context) {
         self.poll_login(ctx);
         self.poll_sources(ctx);
+        self.poll_scrobbling(ctx);
         let mut failed = self.library.poll();
         self.poll_likes(ctx, &mut failed);
         self.poll_bans(ctx, &mut failed);
@@ -813,6 +820,7 @@ impl App {
         self.crate_radio_tick(ctx);
         self.crate_about_tick();
         let st = self.player.status();
+        self.scrobble_tick(&st);
         self.persist_playback(&st);
         self.save_queue_if_changed(&st);
         if self.episodes.update(&st, std::time::Instant::now()) {

@@ -105,6 +105,7 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::Account, "Log out", "sign out profile switch account", Needs::Nothing),
     (Section::Account, "Streaming quality", "mp3 flac lossless hifi bitrate", Needs::Quality),
     (Section::Account, "Report listens", "share listening plays server scrobble history", Needs::Nothing),
+    (Section::Account, "Scrobbling", "last.fm lastfm listenbrainz scrobble radio local files", Needs::Nothing),
     (Section::Account, "Not played", "don't play ban blocked dislike tracks artists flow", Needs::Bans),
     (Section::Sound, "Crossfade", "fade gapless blend transition", Needs::Nothing),
     (Section::Sound, "Even out loudness", "normalize normalise volume level replaygain loud quiet", Needs::Nothing),
@@ -408,6 +409,66 @@ impl App {
         if self.features().ban {
             ui.add_space(14.0);
             self.not_played(ui, acts);
+        }
+        ui.add_space(14.0);
+        self.scrobbling_settings(ui, acts);
+    }
+
+    /// Last.fm and ListenBrainz, for what no source reports: radio and local files.
+    fn scrobbling_settings(&self, ui: &mut Ui, acts: &mut Actions) {
+        use crate::ui::scrobbling::ScrobbleAction;
+        widgets::caption(ui, "SCROBBLING");
+        note(ui, "Songs heard on radio stations and local files. Deezer and music servers scrobble their own.");
+        let s = &self.scrobbling;
+        let health = s.health();
+        let state = |user: &str, error: Option<String>| match error {
+            Some(e) => format!("{user} · {e}"),
+            None => format!("Scrobbling as {user}"),
+        };
+        match &s.lastfm {
+            Some(session) => {
+                if action_row(ui, Icon::Globe, "Last.fm", &state(&session.user, health.lastfm), "Disconnect") {
+                    acts.push(Action::Scrobble(ScrobbleAction::DisconnectLastFm));
+                }
+            }
+            None if !crate::scrobble::lastfm::available() => {
+                info_row(ui, Some(Icon::Globe), "Last.fm", "Not available in this build of dust")
+            }
+            None if s.lastfm_load.is_loading() => info_row(ui, Some(Icon::Globe), "Last.fm", "Allow dust on last.fm, in your browser…"),
+            None => {
+                if action_row(ui, Icon::Globe, "Last.fm", "Sign in on last.fm, in your browser", "Connect…") {
+                    acts.push(Action::Scrobble(ScrobbleAction::ConnectLastFm));
+                }
+            }
+        }
+        match &s.listenbrainz {
+            Some(session) => {
+                if action_row(ui, Icon::Globe, "ListenBrainz", &state(&session.user, health.listenbrainz), "Disconnect") {
+                    acts.push(Action::Scrobble(ScrobbleAction::DisconnectListenBrainz));
+                }
+            }
+            None if s.listenbrainz_load.is_loading() => info_row(ui, Some(Icon::Globe), "ListenBrainz", "Checking the token…"),
+            None => {
+                info_row(ui, Some(Icon::Globe), "ListenBrainz", "Paste your user token (listenbrainz.org → Settings)");
+                let id = ui.make_persistent_id("listenbrainz-token");
+                let mut typed = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    let field = egui::TextEdit::singleline(&mut typed)
+                        .hint_text("User token")
+                        .password(true)
+                        .font(ty::SMALL.font())
+                        .desired_width(ui.available_width() - 80.0)
+                        .margin(vec2(8.0, 6.0));
+                    let resp = ui.add(field);
+                    let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let usable = !typed.trim().is_empty();
+                    if ui.add_enabled(usable, egui::Button::new("Connect")).clicked() || (entered && usable) {
+                        acts.push(Action::Scrobble(ScrobbleAction::ConnectListenBrainz(typed.trim().to_string())));
+                        typed.clear();
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(id, typed));
+            }
         }
     }
 

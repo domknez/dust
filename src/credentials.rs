@@ -146,6 +146,21 @@ pub fn save(source: SourceId, secret: &str) -> Result<(), String> {
     })
 }
 
+/// A secret kept beside the logins under `key` (a scrobbling service's session).
+pub fn load_key(key: &str) -> Option<String> {
+    with_logins(|l| l.0.get(key).cloned()).flatten()
+}
+
+/// Keep `secret` under `key`, or forget it (None); Err says why it couldn't be.
+pub fn save_key(key: &str, secret: Option<&str>) -> Result<(), String> {
+    update(|l| {
+        match secret {
+            Some(secret) => l.0.insert(key.to_string(), secret.to_string()),
+            None => l.0.remove(key),
+        };
+    })
+}
+
 /// Where a source keeps which member of the account was picked (a Deezer family plan).
 fn profile_key(source: SourceId) -> String {
     format!("{}.profile", source.login_key)

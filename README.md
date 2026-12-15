@@ -468,7 +468,7 @@ stays on your computer and is started over beyond 5 MB (the previous one is kept
 
 ## Last.fm scrobbling and listening history
 
-dust reports what you listen to the source it came from, and nowhere else:
+dust reports what you listen to the source it came from:
 
 - **Deezer:** each listen (how long you listened, whether you skipped), the same way
   Deezer's apps do. Deezer uses that for your listening history, "Recently played" and
@@ -480,6 +480,24 @@ dust reports what you listen to the source it came from, and nowhere else:
   scrobble elsewhere, or plays count twice.
 
 Turn it off in Settings → *Account* (*Share listening with Deezer* / *Report plays to the server*).
+
+What no source reports, dust scrobbles itself, to **Last.fm** and **ListenBrainz**
+(Settings → *Account* → *Scrobbling*; each on its own):
+
+- **Radio:** each song a station names ("Artist - Title"), once heard for a minute; not
+  the station's own announcements, shows or ads (no artist, or the station's name)
+- **Local files:** a song over 30 s, once heard for half of it or four minutes, as the
+  services ask
+- "Now playing" is told as each starts. Deezer and music-server songs are never sent,
+  so nothing counts twice
+- **Last.fm:** *Connect…* opens last.fm in the browser to allow dust; the session is kept
+  in the system keychain. The apps from the releases page can; a build of your own needs
+  `LASTFM_SECRET` (dust's API secret) set when it's built, else Last.fm shows as not
+  available (the AUR and Nix packages build without it)
+- **ListenBrainz:** paste your user token (listenbrainz.org → Settings); kept in the
+  keychain
+- Scrobbles the service couldn't take yet (offline) wait in `scrobbles.json` next to the
+  settings and go when it's back, for up to two weeks
 
 ## AirPlay
 
@@ -571,6 +589,8 @@ src/
 │                      watching for changes (watch.rs); source.rs makes them a Source
 ├── media/             decoding any source's byte stream: container reader, decoder, seeks,
 │                      stall-proof network reads
+├── scrobble/          dust's own scrobbling (radio, local files): Last.fm (signed calls,
+│                      browser sign-in), ListenBrainz (token), scrobbles waiting to go
 ├── radio/             internet radio for every source: the Radio Browser directory
 │                      (browser.rs), live streams with reconnects (stream.rs), what a
 │                      station says is on (icy.rs), favourites

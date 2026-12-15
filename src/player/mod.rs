@@ -190,6 +190,17 @@ pub struct Played {
     pub flow: Option<Flow>,
 }
 
+/// A song a radio station played, as heard here (for scrobbling): what the
+/// station called it ("Artist - Title"), when it began and how long it was heard.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveSong {
+    /// The station's name.
+    pub station: String,
+    pub title: String,
+    pub started_unix: u64,
+    pub heard_secs: u64,
+}
+
 /// Snapshot of the engine for the UI.
 #[derive(Clone, Default)]
 pub struct Status {
@@ -215,6 +226,8 @@ pub struct Status {
     pub error: Option<String>,
     /// Tracks heard since the UI last took them ([`PlayerHandle::take_played`]).
     pub played: Vec<Played>,
+    /// Radio songs heard since the UI last took them ([`PlayerHandle::take_live_songs`]).
+    pub live_songs: Vec<LiveSong>,
 }
 
 /// Shown when the player thread has died.
@@ -279,6 +292,10 @@ impl PlayerHandle {
     /// The tracks heard since the last call, oldest first.
     pub fn take_played(&self) -> Vec<Played> {
         std::mem::take(&mut self.status.lock().unwrap_or_else(PoisonError::into_inner).played)
+    }
+
+    pub fn take_live_songs(&self) -> Vec<LiveSong> {
+        std::mem::take(&mut self.status.lock().unwrap_or_else(PoisonError::into_inner).live_songs)
     }
 
     pub fn status(&self) -> Status {

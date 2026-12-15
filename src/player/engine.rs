@@ -18,7 +18,7 @@ use super::listens::ListenTracker;
 use super::preload::{self, Preload, Spawner};
 use super::queue::{Flow, Queue, Removed};
 use super::sleep::{SleepTimer, Tick};
-use super::{Cmd, Output, Repeat, State, Status};
+use super::{Cmd, LiveSong, Output, Repeat, State, Status};
 use crate::media::{Decoded, OpenError, Playback};
 use crate::model::{Quality, Track, TrackId};
 use crate::output::{self, RATE, Sink};
@@ -142,8 +142,9 @@ pub struct Engine {
     /// Where the stream last broke off mid-track and was opened again: breaking off
     /// there once more stops playback instead of retrying forever.
     broken_at: Option<f64>,
-    /// The song the station playing last said was on (for the sleep timer).
-    on_air: Option<String>,
+    /// The song the station playing says is on, and how long it's been heard (for
+    /// the sleep timer and scrobbling).
+    on_air: Option<OnAir>,
     /// Last automatic reconnect of a lost output (rate limit).
     last_recover: Option<Instant>,
     /// A lost output not reached again yet: playback waits for it.
@@ -219,6 +220,9 @@ impl Engine {
             let now = Instant::now();
             if was_playing {
                 self.listens.heard(now - tick);
+                if let Some(song) = self.on_air.as_mut() {
+                    song.heard += now - tick;
+                }
             }
             tick = now;
             self.recover_output();
@@ -642,7 +646,11 @@ impl Engine {
 
     fn begin(&mut self, stream: Box<dyn Playback>, track: &Track) {
         self.stream = Some(stream);
-        self.on_air = None;
+        // The same station again (played after a pause, connected again): its song
+        // goes on.
+        if self.on_air.as_ref().is_some_and(|song| song.station_id != track.id) {
+            self.finish_on_air();
+        }
         self.broken_at = None;
         self.fit_stretcher();
         if let Some(s) = self.stretcher.as_mut() {
@@ -675,11 +683,31 @@ impl Engine {
     /// a track (or album, or queue: a station has nothing after it), that's it.
     fn station_tick(&mut self) {
         let Some(title) = self.stream.as_ref().and_then(|s| s.live()).and_then(|live| live.title()) else { return };
-        let song_ended = self.on_air.as_ref().is_some_and(|before| *before != title);
-        self.on_air = Some(title);
-        if song_ended && self.queue.current().is_some_and(Track::is_radio) && self.sleep.stops_after(None, None, true) {
+        let Some(station) = self.queue.current().filter(|t| t.is_radio()).cloned() else { return };
+        if self.on_air.as_ref().is_some_and(|song| song.title == title && song.station_id == station.id) {
+            return;
+        }
+        let song_ended = self.on_air.is_some();
+        self.finish_on_air();
+        self.on_air =
+            Some(OnAir { station_id: station.id, station: station.title, title, started_unix: unix_now(), heard: Duration::ZERO });
+        if song_ended && self.sleep.stops_after(None, None, true) {
             self.sleep_now();
             self.publish(true);
+        }
+    }
+
+    /// The station's song is over (another began, or the station stopped): hand
+    /// it to the UI, for scrobbling.
+    fn finish_on_air(&mut self) {
+        if let Some(song) = self.on_air.take() {
+            let heard_secs = song.heard.as_secs();
+            lock(&self.status).live_songs.push(LiveSong {
+                station: song.station,
+                title: song.title,
+                started_unix: song.started_unix,
+                heard_secs,
+            });
         }
     }
 
@@ -914,6 +942,7 @@ impl Engine {
         self.preload = None;
         self.outgoing = None;
         self.finish_listen();
+        self.finish_on_air();
         self.stream = None;
         self.playing = false;
     }
@@ -1303,6 +1332,20 @@ fn lock(status: &Mutex<Status>) -> std::sync::MutexGuard<'_, Status> {
     status.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// What a station says is on, as heard here.
+struct OnAir {
+    station_id: TrackId,
+    station: String,
+    title: String,
+    started_unix: u64,
+    /// Played (not paused) since it began.
+    heard: Duration,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// A station as shown while it plays `live` ("Artist - Title"): the song's title
 /// and artist, the station's name as the album (the artist, when the station
 /// gives no artist).
@@ -1537,6 +1580,26 @@ mod tests {
         e.finish_listen();
         assert!(library.started.lock().unwrap().is_empty() && library.listens.lock().unwrap().is_empty(), "not a song of the source");
         assert!(lock(&e.status).played.is_empty(), "nor in the play history");
+    }
+
+    #[test]
+    fn each_song_a_station_plays_is_handed_over_when_it_ends() {
+        let (mut e, library, _tx) = engine(FakeLibrary::default());
+        e.handle(Cmd::Play(vec![station(7)], 0));
+        e.step();
+        let live = library.live.lock().unwrap().clone().unwrap();
+        live.say("A - One");
+        e.station_tick();
+        // Played again after a pause: the same song goes on.
+        e.handle(Cmd::Toggle);
+        e.handle(Cmd::Toggle);
+        e.station_tick();
+        assert!(lock(&e.status).live_songs.is_empty());
+        library.live.lock().unwrap().clone().unwrap().say("B - Two");
+        e.station_tick();
+        e.stop();
+        let songs: Vec<(String, String)> = lock(&e.status).live_songs.iter().map(|s| (s.station.clone(), s.title.clone())).collect();
+        assert_eq!(songs, [("Jazz FM".to_string(), "A - One".to_string()), ("Jazz FM".into(), "B - Two".into())]);
     }
 
     #[test]
