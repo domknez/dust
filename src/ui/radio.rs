@@ -73,13 +73,18 @@ fn from_directory<T>(result: Result<T, String>) -> crate::model::Result<T> {
     result.map_err(Error::Other)
 }
 
-/// This computer's country (from its locale, e.g. `hr_HR.UTF-8`), to offer first.
+/// This computer's country (its region setting, e.g. `hr-HR`), to offer first.
 pub fn home_country() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| {
-        let value = std::env::var(k).ok()?;
-        let region = value.split(['.', '@']).next()?.split(['_', '-']).nth(1)?;
-        (region.len() == 2 && region.chars().all(|c| c.is_ascii_alphabetic())).then(|| region.to_ascii_uppercase())
-    })
+    sys_locale::get_locales().find_map(|locale| region(&locale))
+}
+
+/// The country of a locale (`hr-HR`, `en_GB.UTF-8`, `zh-Hant-TW`); None without one.
+fn region(locale: &str) -> Option<String> {
+    let tag = locale.split(['.', '@']).next()?;
+    tag.split(['_', '-'])
+        .skip(1)
+        .find(|part| part.len() == 2 && part.chars().all(|c| c.is_ascii_alphabetic()))
+        .map(|r| r.to_ascii_uppercase())
 }
 
 impl App {
@@ -161,6 +166,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_locale_names_its_country() {
+        assert_eq!(region("hr-HR").as_deref(), Some("HR"));
+        assert_eq!(region("en_GB.UTF-8").as_deref(), Some("GB"));
+        assert_eq!(region("zh-Hant-TW").as_deref(), Some("TW"));
+        assert_eq!(region("de"), None);
+    }
 
     #[test]
     fn the_first_tab_is_favourites_once_there_are_some() {

@@ -17,14 +17,20 @@ impl Live {
         Arc::default()
     }
 
-    /// "Artist - Title", as the station sends it; None while it sends nothing
-    /// (or an empty title: a jingle, an ad).
+    /// "Artist - Title", as the station sends it; None until it names a song. An
+    /// empty title (a jingle, an ad) leaves the last song's.
     pub fn title(&self) -> Option<String> {
         self.title.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    pub(super) fn set(&self, title: Option<String>) {
-        *self.title.lock().unwrap_or_else(PoisonError::into_inner) = title;
+    /// For tests: the station names a song.
+    #[cfg(test)]
+    pub fn say(&self, title: &str) {
+        self.set(title.to_string());
+    }
+
+    fn set(&self, title: String) {
+        *self.title.lock().unwrap_or_else(PoisonError::into_inner) = Some(title);
     }
 }
 
@@ -50,8 +56,8 @@ impl<R: Read> IcyReader<R> {
         self.inner.read_exact(&mut length)?;
         let mut block = vec![0u8; usize::from(length[0]) * 16];
         self.inner.read_exact(&mut block)?;
-        if !block.is_empty() {
-            self.live.set(stream_title(&block));
+        if let Some(title) = stream_title(&block) {
+            self.live.set(title);
         }
         Ok(())
     }

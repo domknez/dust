@@ -132,7 +132,10 @@ fn genres(names: Vec<String>, places: &[String]) -> Vec<String> {
         .into_iter()
         .map(|n| n.trim().to_string())
         .filter(|n| {
-            !n.is_empty() && !NOT_GENRES.contains(&n.as_str()) && !places.iter().any(|p| p == n) && !REGIONS.iter().any(|r| n.contains(r))
+            !n.is_empty()
+                && !NOT_GENRES.contains(&n.as_str())
+                && !places.iter().any(|p| p == n)
+                && !n.split([' ', '-', '_']).any(|word| REGIONS.contains(&word))
         })
         .take(TAGS as usize)
         .collect()
@@ -195,8 +198,10 @@ mod tests {
 
     #[test]
     fn genres_are_not_places_or_plain_words() {
-        let names = ["pop", "usa", "music", "croatia", "rock", "south-america", " jazz ", ""].map(String::from).to_vec();
-        assert_eq!(genres(names, &["croatia".into(), "hr".into()]), ["pop", "rock", "jazz"]);
+        let names = ["pop", "usa", "music", "croatia", "rock", "south-america", " jazz ", "", "americana", "western europe"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(genres(names, &["croatia".into(), "hr".into()]), ["pop", "rock", "jazz", "americana"]);
     }
 
     #[test]

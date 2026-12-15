@@ -9,10 +9,17 @@ use std::io::{self, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long a station may take to answer, and to send more of its stream.
-const STALL: Duration = Duration::from_secs(20);
-/// Times a dropped stream is connected again before it counts as ended.
-const RECONNECTS: u32 = 3;
+/// How long a station may take to answer.
+const ANSWER: Duration = Duration::from_secs(10);
+/// How long the player waits for more of a stream: past the reconnects' waits.
+const STALL: Duration = Duration::from_secs(45);
+/// Times a dropped stream is connected again before it counts as broken (the
+/// player then opens it once more, or stops with an error).
+const RECONNECTS: u32 = 2;
+/// A connection that played this long (or this much) counts as having worked,
+/// so its tries start over; one that drops sooner is a station that won't play.
+const WORKED: Duration = Duration::from_secs(30);
+const WORKED_BYTES: u64 = 512 * 1024;
 /// The most of a playlist file read for the stream it names.
 const PLAYLIST_MAX: u64 = 64 * 1024;
 
@@ -71,12 +78,15 @@ struct Reconnecting {
     reader: IcyReader<Box<dyn Read + Send>>,
     again: bool,
     tries: u32,
+    /// When the connection was made, and what it has sent since.
+    since: std::time::Instant,
+    sent: u64,
 }
 
 impl Reconnecting {
     fn new(url: String, live: Arc<Live>, again: bool) -> Result<Self, OpenError> {
         let reader = connect(&url, live.clone())?;
-        Ok(Reconnecting { url, live, reader, again, tries: 0 })
+        Ok(Reconnecting { url, live, reader, again, tries: 0, since: std::time::Instant::now(), sent: 0 })
     }
 }
 
@@ -85,21 +95,28 @@ impl Read for Reconnecting {
         loop {
             let error = match self.reader.read(buf) {
                 Ok(n) if n > 0 => {
-                    self.tries = 0;
+                    self.sent += n as u64;
+                    if self.since.elapsed() >= WORKED || self.sent >= WORKED_BYTES {
+                        self.tries = 0;
+                    }
                     return Ok(n);
                 }
                 Ok(_) => io::Error::from(io::ErrorKind::UnexpectedEof),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => e,
             };
+            // A live stream has no end: one that stops broke off, and the player
+            // opens it again (with a new decoder: an Ogg stream needs one) or says so.
             if !self.again || self.tries >= RECONNECTS {
-                return if error.kind() == io::ErrorKind::UnexpectedEof { Ok(0) } else { Err(error) };
+                return Err(io::Error::new(io::ErrorKind::ConnectionAborted, format!("the station stopped sending ({error})")));
             }
             self.tries += 1;
             log_info!("radio: stream dropped ({error}), connecting again ({}/{RECONNECTS})", self.tries);
             std::thread::sleep(Duration::from_secs(1 << (self.tries - 1)));
             if let Ok(reader) = connect(&self.url, self.live.clone()) {
                 self.reader = reader;
+                self.since = std::time::Instant::now();
+                self.sent = 0;
             }
         }
     }
@@ -113,7 +130,7 @@ fn agent() -> ureq::Agent {
 fn connect(url: &str, live: Arc<Live>) -> Result<IcyReader<Box<dyn Read + Send>>, OpenError> {
     let mut url = url.to_string();
     for _ in 0..3 {
-        let request = agent().get(&url).config().timeout_recv_response(Some(STALL)).build().header("Icy-MetaData", "1");
+        let request = agent().get(&url).config().timeout_recv_response(Some(ANSWER)).build().header("Icy-MetaData", "1");
         let response = request.call().map_err(|e| failed(&url, &e.to_string(), transient(&e)))?;
         let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
         if is_playlist(&url, &kind) {
@@ -134,7 +151,6 @@ fn connect(url: &str, live: Arc<Live>) -> Result<IcyReader<Box<dyn Read + Send>>
             return Err(failed(&url, "a web page, not a stream", false));
         }
         let every = response.headers().get("icy-metaint").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        live.set(None);
         let body: Box<dyn Read + Send> = Box::new(response.into_body().into_reader());
         return Ok(IcyReader::new(body, every, live));
     }
@@ -197,9 +213,11 @@ mod tests {
         assert_eq!((hint("MP3"), hint("AAC+"), hint("aac"), hint("OGG"), hint("")), ("mp3", "aac", "aac", "ogg", "mp3"));
     }
 
-    /// Reads that end: the second connection fails, so it's over.
+    /// A stream that stops (an Ogg one isn't connected again here) broke off: the
+    /// player opens it once more, or stops with an error, rather than taking it
+    /// for the end.
     #[test]
-    fn an_ogg_stream_ending_is_the_end() {
+    fn a_stream_that_stops_broke_off() {
         let live = Live::new();
         let mut stream = Reconnecting {
             url: "http://127.0.0.1:9/none".into(),
@@ -207,10 +225,12 @@ mod tests {
             reader: IcyReader::new(Box::new(&b"abc"[..]), 0, live),
             again: false,
             tries: 0,
+            since: std::time::Instant::now(),
+            sent: 0,
         };
-        let mut got = Vec::new();
-        stream.read_to_end(&mut got).unwrap();
-        assert_eq!(got, b"abc");
+        let mut got = [0u8; 8];
+        assert_eq!(stream.read(&mut got).unwrap(), 3);
+        assert_eq!(stream.read(&mut got).unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
     }
 }
 

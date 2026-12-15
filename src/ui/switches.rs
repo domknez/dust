@@ -88,6 +88,11 @@ impl Page {
         Page::ALL.into_iter().find(|p| p.view() == *view)
     }
 
+    /// dust's own, the same with every source (the rest are the source's).
+    pub fn is_dusts(self) -> bool {
+        matches!(self, Page::Radio)
+    }
+
     /// Its ⌘-number (Home is ⌘1); pages past the numbered ones have none.
     pub fn key_code(self) -> Option<Key> {
         Some(match self {

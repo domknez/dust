@@ -7,6 +7,8 @@
   favourites. The song a station is playing shows as the track (player, mini player,
   notifications, media controls), with *LIVE* in place of the times; a paused station
   picks up live, and a dropped stream is connected again
+- The sidebar groups its pages: the source's under its name, dust's own (Radio, the
+  Crate) under DUST
 
 ## 0.51.0 (2026-12-14)
 

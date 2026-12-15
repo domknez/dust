@@ -34,6 +34,7 @@ pub fn state(status: &Status, view: &View) -> Value {
             "album": t.album,
             "duration": t.duration,
             "episode": t.is_episode(),
+            "radio": t.is_radio(),
             "liked": known && view.liked,
             // Changes with the track, so the page loads it anew.
             "cover": (!known || view.cover.is_some()).then(|| format!("/api/cover?t={}", t.id.as_str())),

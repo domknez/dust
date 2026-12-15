@@ -48,6 +48,8 @@ rfd = "0.18"
 # dust.db: the play history, the local library and local likes. SQLite is built in,
 # so no system copy is needed.
 rusqlite = { version = "0.44", features = ["bundled"] }
+# Radio: this computer's country, offered first.
+sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

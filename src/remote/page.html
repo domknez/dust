@@ -169,8 +169,10 @@ function drawProgress() {
   const length = state && state.track ? state.track.duration : 0;
   const at = position();
   if (!dragging) $("fill").style.width = length ? `${Math.min(100, at / length * 100)}%` : "0";
-  $("at").textContent = time(at);
-  $("length").textContent = time(length);
+  // A radio station plays live: nothing to count.
+  const live = !!(state && state.track && state.track.radio);
+  $("at").textContent = live ? "● LIVE" : time(at);
+  $("length").textContent = live ? "" : time(length);
 }
 
 function row(title, sub, on, act) {

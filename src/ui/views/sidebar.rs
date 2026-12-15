@@ -15,6 +15,15 @@ const FOOTER: f32 = 56.0;
 /// Height of the fade between the playlist list and the account card.
 const FADE: f32 = 28.0;
 
+/// A group's name over its pages, as the playlists' caption is drawn.
+fn group_caption(ui: &mut Ui, caption: &str) {
+    if caption.is_empty() {
+        return;
+    }
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    text_left(ui.painter(), pos2(row.left() + 10.0, row.center().y), caption, ty::OVERLINE, colors().dim, row.width() - 20.0);
+    ui.add_space(4.0);
+}
 impl App {
     pub(in crate::ui) fn sidebar(&mut self, ui: &mut Ui, acts: &mut Actions) {
         if cfg!(target_os = "macos") {
@@ -34,7 +43,11 @@ impl App {
         self.account_card(ui, acts);
     }
 
+    /// The source's pages under its name, then dust's own (the same with every
+    /// source) under DUST.
     fn navigation(&self, ui: &mut Ui, acts: &mut Actions) {
+        let source = self.client.as_ref().map_or_else(String::new, |c| c.id().name.to_uppercase());
+        group_caption(ui, &source);
         ui.spacing_mut().item_spacing.y = 1.0;
         if widgets::sidebar_item(ui, "Home", Some(&shortcuts::label(&shortcuts::page(Key::Num1))), self.browse.view == View::Home).clicked()
         {
@@ -51,7 +64,17 @@ impl App {
                 acts.push(Action::Open(view));
             }
         };
-        for page in pages {
+        let (own, of_source): (Vec<Page>, Vec<Page>) = pages.into_iter().partition(|p| p.is_dusts());
+        for page in of_source {
+            item(ui, page, acts);
+        }
+        ui.spacing_mut().item_spacing.y = 6.0;
+        if !own.is_empty() || self.prefs.crate_on {
+            ui.add_space(12.0);
+            group_caption(ui, "DUST");
+        }
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for page in own {
             item(ui, page, acts);
         }
         // The Crate, with how many in it are new.

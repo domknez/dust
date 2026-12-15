@@ -164,7 +164,7 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 
 - **Internet radio:** the Radio page (sidebar) lists stations from
   [Radio Browser](https://www.radio-browser.info), an open directory of tens of thousands
-  of them, no account needed: *Popular*, by *Genre*, by *Country* (yours first) or found
+  of them, no account needed: *Popular*, by *Genre*, by *Country* (your region's first) or found
   by name. A click plays a station live; the heart keeps it in *Favourites*
   (`radio.json` next to the settings, so they play even when the directory doesn't
   answer)
@@ -174,7 +174,11 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   Paused and played again, a station picks up live rather than where it was paused, and
   a dropped stream is connected again. MP3, AAC and Ogg streams play (not HLS)
 - Stations aren't songs of the source: they're not liked, banned, mixed or reported, and
-  stay out of the play history
+  stay out of the play history. The sleep timer's *end of track* stops when the station
+  moves on to the next song
+- **The sidebar says whose a page is:** the source's pages under its name (DEEZER,
+  NAVIDROME, LOCAL FILES), and dust's own, the same with every source (Radio, the
+  Crate), under DUST
 
 **Listening anywhere**
 
@@ -444,7 +448,8 @@ Choices are saved in `settings.conf` in your config directory
 Each source's queue is saved next to it (`queue.json` for Deezer, `queue-navidrome.json`
 for the server) and comes back paused when dust starts. Favourite radio stations are in
 `radio.json`; Radio Browser is asked only while the Radio page is used, and told which
-station was played (that's how its *Popular* list works). The play history, the local
+station was played (that's how its *Popular* list works). Station logos come from each
+station's own site, which sees your address as any web page would. The play history, the local
 files' library, their likes and *Don't play this* are kept in `dust.db` (SQLite) in the same folder; the
 history there has every play. It's copied once a day to `backups/dust.db`, and a
 damaged database is replaced with that copy. A sync folder never holds the database: computers share

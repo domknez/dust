@@ -141,7 +141,7 @@ pub(crate) fn encode_track(t: &Track) -> Value {
     if let Some(file) = file {
         v["file"] = json!({"suffix": file.suffix});
     }
-    // Only for radio stations (0.53 and later).
+    // Only for radio stations (0.52 and later).
     if let Some(station) = station {
         v["radio"] = encode_station(station);
     }
