@@ -176,9 +176,9 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 - Stations aren't songs of the source: they're not liked, banned, mixed or reported, and
   stay out of the play history. The sleep timer's *end of track* stops when the station
   moves on to the next song
-- **The sidebar says whose a page is:** the source's pages under its name (DEEZER,
-  NAVIDROME, LOCAL FILES), and dust's own, the same with every source (Radio, the
-  Crate), under DUST
+- **The sidebar says whose a page is:** the source's pages and playlists under its name
+  (DEEZER, NAVIDROME, LOCAL FILES), and dust's own, the same with every source (Radio,
+  the Crate), under DUST at the bottom, always in sight however many playlists there are
 
 **Listening anywhere**
 
