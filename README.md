@@ -286,10 +286,14 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 - **Likes are kept by dust** (in `dust.db` next to its settings): your music files
   are never written to
 - **Quick to start, quick to seek:** tags are read once and kept in
-  `dust.db` next to the settings; each start (and *Look for changes* in
-  Settings → *Account*) reads only files added or changed since. A folder that can't be
-  read (a drive not plugged in) keeps its music as it was until it's back. Seeking jumps
-  straight to the spot in any format
+  `dust.db` next to the settings; each start reads only files added or changed since.
+  While dust runs it notices changes in the folders by itself: music added, retagged,
+  moved or deleted shows a few seconds after the copy ends (*Look for changes* in
+  Settings → *Account* does it by hand: for a drive plugged in later, a folder on a
+  removable drive on Windows, which isn't watched so it can still be ejected, or a
+  library with more folders than Linux lets one app watch). A folder
+  that can't be read (a drive not plugged in) keeps its music as it was until it's
+  back. Seeking jumps straight to the spot in any format
 - MP3, FLAC, AAC/ALAC (M4A), Ogg Vorbis and WAV play; other files (Opus, WMA, ...) are
   counted in Settings but not played yet
 
@@ -541,7 +545,7 @@ src/
 │                      streams; source.rs makes it a Source
 ├── local/             music folders: the scan and its cache (library.rs, tags with lofty),
 │                      albums, artists, search (catalog.rs), Flow (flow.rs), .m3u playlists;
-│                      source.rs makes them a Source
+│                      watching for changes (watch.rs); source.rs makes them a Source
 ├── media/             decoding any source's byte stream: container reader, decoder, seeks,
 │                      stall-proof network reads
 ├── player/            playback engine thread, queue (pure, tested), listen tracking (also what

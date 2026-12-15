@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Local files: changes in the music folders show by themselves while dust runs (music
+  added, retagged, moved or deleted), a few seconds after the copy ends; no need for
+  *Look for changes*
+
 ## 0.51.0 (2026-12-14)
 
 - Local files get Flow in place of Radio: endless play picked by what you like, play

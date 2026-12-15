@@ -48,6 +48,8 @@ rfd = "0.18"
 # dust.db: the play history, the local library and local likes. SQLite is built in,
 # so no system copy is needed.
 rusqlite = { version = "0.44", features = ["bundled"] }
+# Local files: noticing changes in the music folders, to look through them again.
+notify = "9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
@@ -63,8 +65,9 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows-native-keyring-store = { version = "1", default-features = false }
-# Previous, play/pause and next buttons under the taskbar thumbnail.
-windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Previous, play/pause and next buttons under the taskbar thumbnail; whether a music
+# folder is on a removable drive.
+windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
