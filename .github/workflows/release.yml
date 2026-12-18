@@ -48,7 +48,9 @@ jobs:
   macos:
     name: macOS (universal)
     needs: version
-    runs-on: macos-latest
+    # Intel: GitHub's Apple silicon runners are often too busy to take a job at all;
+    # the universal app is built for both either way (scripts/bundle-macos.sh).
+    runs-on: macos-15-intel
     env:
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
       MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
