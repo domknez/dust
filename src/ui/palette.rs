@@ -141,6 +141,9 @@ impl App {
         all.push(Command::new("Player", if paused { "Play" } else { "Pause" }, || vec![Action::Player(Cmd::Toggle)]).keys("Space"));
         all.push(Command::new("Player", "Next track", || vec![Action::Player(Cmd::Next)]));
         all.push(Command::new("Player", "Previous track", || vec![Action::Player(Cmd::Prev)]));
+        if !st.queue.is_empty() {
+            all.push(Command::new("Player", "Clear the queue", || vec![Action::Player(Cmd::Clear)]));
+        }
         let shuffle = self.prefs.shuffle;
         all.push(Command::new("Player", if shuffle { "Shuffle off" } else { "Shuffle on" }, move || vec![Action::Shuffle(!shuffle)]));
         for (label, repeat) in [("Repeat all", Repeat::All), ("Repeat one", Repeat::One), ("Repeat off", Repeat::Off)] {

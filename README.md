@@ -55,7 +55,7 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 
 **Player** (every source)
 
-- **Queue:** see what's next, jump to any track, reorder by dragging, remove, clear;
+- **Queue:** see what's next, jump to any track, reorder by dragging, remove, clear what's next or the whole queue;
   it survives a restart (paused where you left off);
   right-click any track, album or card → *Play next* / *Add to queue*
 - **Save what's playing:** **+** next to the heart in the player bar adds the track to

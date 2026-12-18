@@ -1,6 +1,6 @@
 //! The panel on the right: *up next* (now playing, then next up with jump, remove
-//! and drag-to-reorder), *history* (see [`super::play_history`]) and *crate* (see
-//! [`super::crate_view`]).
+//! and drag-to-reorder; clear what's next, or the whole queue), *history* (see
+//! [`super::play_history`]) and *crate* (see [`super::crate_view`]).
 
 use crate::player::{Cmd, Status};
 use crate::ui::action::{Action, Actions};
@@ -64,7 +64,7 @@ impl App {
         self.finish_drag(ui, drop_at, acts);
     }
 
-    /// The tabs, then "+ save as playlist" for the whole queue.
+    /// The tabs, then "+ save as playlist" and "clear queue" for the whole queue.
     fn queue_title(&mut self, ui: &mut Ui, queue: &[crate::model::Track], acts: &mut Actions) {
         self.side_panel_tabs(ui, acts);
         if queue.is_empty() {
@@ -75,6 +75,11 @@ impl App {
             .on_hover_text("Save the whole queue as a new playlist");
         if save.clicked() {
             acts.push(Action::NewPlaylist(for_playlist(queue.to_vec())));
+        }
+        let clear = text_button(ui, pos2(row.right() - 4.0, row.center().y), "clear queue", Some(Icon::Close), true)
+            .on_hover_text("Stop and remove every track, the one playing too");
+        if clear.clicked() {
+            acts.push(Action::Player(Cmd::Clear));
         }
         ui.add_space(4.0);
     }

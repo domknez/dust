@@ -347,6 +347,15 @@ impl Engine {
                 }
             }
             Cmd::ClearUpcoming => self.queue.clear_upcoming(),
+            Cmd::Clear => {
+                self.stop();
+                // Gone at once, not after what the output still holds.
+                if let Some(s) = self.sink.as_mut() {
+                    s.flush();
+                }
+                self.queue.replace(Vec::new(), 0);
+                self.restored_at = None;
+            }
             Cmd::Restore { tracks, index, position, flow } => {
                 if self.queue.is_empty() && self.stream.is_none() && index < tracks.len() {
                     self.queue.replace(tracks, index);
@@ -2619,6 +2628,22 @@ mod tests {
         e.handle(banned(&[]));
         e.handle(banned(&[track(7, 200)]));
         assert!(!e.playing && e.stream.is_none() && e.queue.current().map(|t| n(&t.id)) == Some(7));
+    }
+
+    #[test]
+    fn clearing_the_queue_stops_and_empties_it() {
+        let (mut e, _library, _buffer, _jobs) = buffered(FakeLibrary::default());
+        e.handle(Cmd::Play(vec![track(1, 30), track(2, 30)], 0));
+        e.handle(Cmd::Clear);
+        assert!(!e.playing && e.stream.is_none() && e.queue.is_empty());
+        let st = lock(&e.status).clone();
+        assert!(st.track.is_none() && st.queue.is_empty() && st.state == State::Stopped);
+        e.handle(Cmd::Toggle);
+        assert!(!e.playing, "nothing to play");
+
+        e.handle(Cmd::Restore { tracks: vec![track(7, 200)], index: 0, position: 10.0, flow: None });
+        e.handle(Cmd::Clear);
+        assert!(lock(&e.status).track.is_none(), "a restored, paused queue goes too");
     }
 
     #[test]

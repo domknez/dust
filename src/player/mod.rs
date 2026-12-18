@@ -138,6 +138,8 @@ pub enum Cmd {
     JumpTo(usize),
     /// Drop everything after the current track (and stop endless Flow).
     ClearUpcoming,
+    /// Stop and empty the whole queue (and stop endless Flow).
+    Clear,
     /// Put back a queue saved by an earlier session, paused at a position; play
     /// continues from there. `flow`: set when it was endless Flow.
     Restore {

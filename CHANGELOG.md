@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Clear the whole queue in one go: *clear queue* at the top of *up next* (or "Clear the
+  queue" in ⌘K) stops playback and empties it; *clear* under *Next up* still drops only
+  what's to come
+
 ## 0.53.0 (2026-12-15)
 
 - Scrobbling to Last.fm and ListenBrainz (Settings → *Account* → *Scrobbling*) for what
