@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hover a track's title or artist in the player bar, the mini player or the queue panel
+  (*up next*, *history*) for its whole title, every artist and the album
+
 ## 0.54.0 (2026-12-18)
 
 - Clear the whole queue in one go: *clear queue* at the top of *up next* (or "Clear the

@@ -1,9 +1,9 @@
 //! Painting single lines of text, truncated with "…", and artist-name links.
 
-use crate::model::ArtistRef;
+use crate::model::{ArtistRef, Track};
 use crate::ui::style::typography::Text;
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{Color32, CursorIcon, Galley, Painter, Pos2, Rect, Response, Sense, Stroke, Ui, pos2};
+use eframe::egui::{Color32, CursorIcon, Galley, Id, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, pos2};
 use std::sync::Arc;
 
 /// Single-line galley cut with "…" at `max_width`.
@@ -21,6 +21,22 @@ pub fn text_left(painter: &Painter, pos: Pos2, text: &str, style: Text, color: C
     let rect = Rect::from_min_size(top, galley.size());
     painter.galley(top, galley, color);
     rect
+}
+
+/// A track's whole title, artists and album, on hover over `rect`: where its title
+/// and artist are painted, cut short when long (the album isn't shown at all).
+pub fn track_details(ui: &Ui, rect: Rect, id: Id, track: &Track) {
+    let names: Vec<&str> = track.artists.iter().map(|a| a.name.as_str()).collect();
+    let artist = if names.is_empty() { track.artist.clone() } else { names.join(", ") };
+    ui.interact(rect, id, Sense::hover()).on_hover_ui(|ui| {
+        ui.label(RichText::new(&track.title).strong());
+        if !artist.is_empty() {
+            ui.label(artist);
+        }
+        if !track.album.is_empty() {
+            ui.label(&track.album);
+        }
+    });
 }
 
 /// How far above and below a row's middle its title and its second line sit.

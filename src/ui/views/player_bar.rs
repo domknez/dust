@@ -163,6 +163,8 @@ impl App {
             {
                 acts.push(Action::OpenArtist(artist));
             }
+            let text = Rect::from_min_max(pos2(x, area.center().y - 20.0), pos2(x + used, area.center().y + 20.0));
+            widgets::track_details(ui, text, ui.scope_id().with("now-playing-details"), track);
         }
         if st.state == State::Loading {
             let spot = Rect::from_center_size(pos2(area.left() + art_size / 2.0, area.center().y), Vec2::splat(art_size));

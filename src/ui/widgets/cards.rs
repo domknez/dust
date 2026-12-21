@@ -195,5 +195,9 @@ pub fn queue_row(ui: &Ui, covers: &mut Covers, rect: Rect, t: &Track, current: b
     if show_time {
         painter.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, mmss(t.duration as f64), ty::META.font(), p.dim);
     }
-    artist_links(ui, pos2(x, rect.center().y + super::SUBTITLE_BELOW), &t.artists, &t.artist, ty::SMALL, p.dim, p.text, width).0
+    let artist =
+        artist_links(ui, pos2(x, rect.center().y + super::SUBTITLE_BELOW), &t.artists, &t.artist, ty::SMALL, p.dim, p.text, width).0;
+    let text = Rect::from_min_max(pos2(x, rect.top()), pos2(x + width, rect.bottom()));
+    super::track_details(ui, text, ui.scope_id().with(("track-details", rect.min.x.to_bits(), rect.min.y.to_bits())), t);
+    artist
 }

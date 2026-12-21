@@ -118,6 +118,8 @@ impl App {
                     }
                 }
                 let line = pos2(x, cy + 10.0);
+                let text = Rect::from_min_max(pos2(x, cy - 20.0), pos2(x + width, cy + 20.0));
+                widgets::track_details(ui, text, ui.scope_id().with("mini-details"), track);
                 if compact {
                     if track.is_radio() {
                         super::player_bar::live_label(ui, line, egui::Align2::LEFT_CENTER);
