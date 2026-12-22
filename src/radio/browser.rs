@@ -154,11 +154,51 @@ pub fn countries() -> Result<Vec<(String, String)>, String> {
     Ok(v.as_array()
         .map(|a| {
             a.iter()
-                .filter_map(|c| Some((c["iso_3166_1"].as_str()?.to_string(), c["name"].as_str()?.to_string())))
+                .filter_map(|c| Some((c["iso_3166_1"].as_str()?.to_string(), country_name(c["name"].as_str()?))))
                 .filter(|(code, _)| code.len() == 2)
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Official names as the directory has them, said the usual way.
+const COUNTRY_NAMES: [(&str, &str); 18] = [
+    ("United States Of America", "United States"),
+    ("United Kingdom Of Great Britain And Northern Ireland", "United Kingdom"),
+    ("Russian Federation", "Russia"),
+    ("Bolivarian Republic Of Venezuela", "Venezuela"),
+    ("Plurinational State Of Bolivia", "Bolivia"),
+    ("Islamic Republic Of Iran", "Iran"),
+    ("Republic Of Korea", "South Korea"),
+    ("Democratic Peoples Republic Of Korea", "North Korea"),
+    ("Democratic Republic Of The Congo", "DR Congo"),
+    ("Republic Of North Macedonia", "North Macedonia"),
+    ("State Of Palestine", "Palestine"),
+    ("Holy See", "Vatican City"),
+    ("Republic Of Moldova", "Moldova"),
+    ("United Republic Of Tanzania", "Tanzania"),
+    ("Syrian Arab Republic", "Syria"),
+    ("Lao Peoples Democratic Republic", "Laos"),
+    ("Viet Nam", "Vietnam"),
+    ("Taiwan, Republic Of China", "Taiwan"),
+];
+
+/// A country's name without "The" in front, shortened when it's an official
+/// mouthful, and with "of", "and" and "the" in lower case inside it.
+fn country_name(name: &str) -> String {
+    let name = name.trim();
+    let name = name.strip_prefix("The ").unwrap_or(name);
+    if let Some((_, short)) = COUNTRY_NAMES.iter().find(|(long, _)| long.eq_ignore_ascii_case(name)) {
+        return short.to_string();
+    }
+    name.split(' ')
+        .enumerate()
+        .map(|(i, word)| match word {
+            "Of" | "And" | "The" if i > 0 => word.to_lowercase(),
+            _ => word.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Tell the directory a station was played; in the background, nothing if it fails.
@@ -218,6 +258,17 @@ mod tests {
             .map(String::from)
             .to_vec();
         assert_eq!(genres(names, &["croatia".into(), "hr".into()]), ["pop", "rock", "jazz", "americana"]);
+    }
+
+    #[test]
+    fn countries_are_named_the_usual_way() {
+        assert_eq!(country_name("The United States Of America"), "United States");
+        assert_eq!(country_name("The United Kingdom Of Great Britain And Northern Ireland"), "United Kingdom");
+        assert_eq!(country_name("The Netherlands"), "Netherlands");
+        assert_eq!(country_name("Bosnia And Herzegovina"), "Bosnia and Herzegovina");
+        assert_eq!(country_name("The Republic Of Korea"), "South Korea");
+        assert_eq!(country_name("Saint Vincent And The Grenadines"), "Saint Vincent and the Grenadines");
+        assert_eq!(country_name("Croatia"), "Croatia");
     }
 
     #[test]

@@ -165,7 +165,7 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 
 - **Internet radio:** the Radio page (sidebar) lists stations from
   [Radio Browser](https://www.radio-browser.info), an open directory of tens of thousands
-  of them, no account needed: *Popular*, by *Genre*, by *Country* (your region's first) or found
+  of them, no account needed: *Popular*, by *Genre*, by *Country* (picked from a list you can type in to narrow, your region's first) or found
   by name. A click plays a station live; the heart keeps it in *Favourites*
   (`radio.json` next to the settings, so they play even when the directory doesn't
   answer). *Any quality* beside the tabs lists only stations streaming at least

@@ -4,6 +4,9 @@
 
 - Radio: list only stations that stream at least 128, 192, 256 or 320 kbps (*Any
   quality* beside the tabs; remembered, and favourites are always shown)
+- Radio: *Countries* picks a country from a list you can type in to narrow (your
+  region's first, then by name) instead of a wall of chips, and names them the usual
+  way ("United Kingdom", not "The United Kingdom Of Great Britain…")
 
 ## 0.55.0 (2026-12-21)
 
