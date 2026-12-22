@@ -66,6 +66,8 @@ pub struct Search {
     pub tag: String,
     /// Two-letter code.
     pub country: String,
+    /// The least bitrate, kbps; 0 for any (stations that don't say theirs too).
+    pub min_bitrate: u16,
 }
 
 /// Stations matching `search`, the most played first.
@@ -82,7 +84,12 @@ pub fn stations(search: &Search) -> Result<Vec<Track>, String> {
     if !search.country.is_empty() {
         query.push(("countrycode", &search.country));
     }
-    Ok(parse_stations(&get("/json/stations/search", &query)?))
+    let min_bitrate = search.min_bitrate.to_string();
+    if search.min_bitrate > 0 {
+        query.push(("bitrateMin", &min_bitrate));
+    }
+    let stations = parse_stations(&get("/json/stations/search", &query)?);
+    Ok(at_least(stations, search.min_bitrate))
 }
 
 /// The genres with the most stations. Stations tag themselves with places and
@@ -164,6 +171,15 @@ pub fn click(uuid: &str) {
     });
 }
 
+/// The `stations` streaming at least `kbps` (all when 0); the directory is asked
+/// for those already, this makes sure.
+fn at_least(stations: Vec<Track>, kbps: u16) -> Vec<Track> {
+    if kbps == 0 {
+        return stations;
+    }
+    stations.into_iter().filter(|t| t.station().is_some_and(|s| s.bitrate >= u32::from(kbps))).collect()
+}
+
 /// Stations dust can play, as tracks.
 fn parse_stations(v: &Value) -> Vec<Track> {
     v.as_array().map(|a| a.iter().filter_map(parse_station).collect()).unwrap_or_default()
@@ -223,6 +239,18 @@ mod tests {
         assert_eq!(tracks[0].art.as_ref().unwrap().as_str(), "radio:https://jazz/logo.png");
         assert_eq!(tracks[1].station().unwrap().url, "http://w/live", "the url as given when there's no resolved one");
     }
+
+    #[test]
+    fn stations_below_the_least_bitrate_are_left_out() {
+        let v = json!([
+            {"stationuuid": "a", "name": "Low", "url": "http://a", "codec": "MP3", "bitrate": 128},
+            {"stationuuid": "b", "name": "High", "url": "http://b", "codec": "MP3", "bitrate": 320},
+            {"stationuuid": "c", "name": "Unknown", "url": "http://c", "codec": "AAC", "bitrate": 0}
+        ]);
+        let names = |kbps| at_least(parse_stations(&v), kbps).into_iter().map(|t| t.title).collect::<Vec<_>>();
+        assert_eq!(names(0), ["Low", "High", "Unknown"]);
+        assert_eq!(names(320), ["High"], "a station that doesn't say its bitrate isn't known to be good");
+    }
 }
 
 /// Live: `cargo test radio::browser::live -- --ignored --nocapture`.
@@ -237,6 +265,8 @@ mod live {
         let jazz = stations(&Search { tag: "jazz".into(), ..Default::default() }).unwrap();
         let croatia = stations(&Search { country: "HR".into(), ..Default::default() }).unwrap();
         let found = stations(&Search { name: "paradise".into(), ..Default::default() }).unwrap();
+        let best = stations(&Search { min_bitrate: 320, ..Default::default() }).unwrap();
+        assert!(!best.is_empty() && best.iter().all(|t| t.station().unwrap().bitrate >= 320));
         let (tags, countries) = (tags().unwrap(), countries().unwrap());
         eprintln!(
             "popular {} (first {:?}), jazz {}, HR {}, 'paradise' {}",

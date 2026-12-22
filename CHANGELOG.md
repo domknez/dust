@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Radio: list only stations that stream at least 128, 192, 256 or 320 kbps (*Any
+  quality* beside the tabs; remembered, and favourites are always shown)
+
 ## 0.55.0 (2026-12-21)
 
 - Hover a track's title or artist in the player bar, the mini player or the queue panel

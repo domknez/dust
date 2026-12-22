@@ -168,7 +168,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   of them, no account needed: *Popular*, by *Genre*, by *Country* (your region's first) or found
   by name. A click plays a station live; the heart keeps it in *Favourites*
   (`radio.json` next to the settings, so they play even when the directory doesn't
-  answer)
+  answer). *Any quality* beside the tabs lists only stations streaming at least
+  128, 192, 256 or 320 kbps (remembered; favourites are always shown)
 - **What's on:** the song a station says it's playing shows as the track (player bar,
   full-screen player, mini player, notifications, the system's media controls), with
   the station's name under it; *LIVE* in place of the times, as there's nothing to seek.

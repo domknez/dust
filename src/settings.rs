@@ -53,6 +53,9 @@ pub struct Prefs {
     pub eq: crate::player::dsp::eq::Gains,
     /// How fast podcast episodes play (one of [`PODCAST_SPEEDS`]).
     pub podcast_speed: f32,
+    /// Radio stations listed stream at least this many kbps (one of
+    /// [`RADIO_BITRATES`]); 0 lists them all.
+    pub radio_min_bitrate: u16,
     pub auto_update: bool,
     /// The sidebar's playlist list is shown.
     pub sidebar_playlists: bool,
@@ -133,6 +136,10 @@ impl Prefs {
             eq_on: get("eq_on") == Some("true"),
             eq: get("eq").and_then(parse_gains).unwrap_or_default(),
             podcast_speed: get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| PODCAST_SPEEDS.contains(v)).unwrap_or(1.0),
+            radio_min_bitrate: get("radio_min_bitrate")
+                .and_then(|v| v.parse::<u16>().ok())
+                .filter(|v| RADIO_BITRATES.contains(v))
+                .unwrap_or(0),
             auto_update: get("auto_update").map_or(AUTO_UPDATE, |v| v != "false"),
             sidebar_playlists: get("sidebar_playlists") != Some("closed"),
             release_alerts: get("release_alerts") != Some("false"),
@@ -187,7 +194,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 34] {
+    fn values(&self) -> [(&'static str, String); 35] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -203,6 +210,7 @@ impl Prefs {
             ("even_loudness", flag(self.even_loudness)),
             ("eq", self.eq.iter().map(|g| format!("{g}")).collect::<Vec<_>>().join(",")),
             ("podcast_speed", format!("{}", self.podcast_speed)),
+            ("radio_min_bitrate", self.radio_min_bitrate.to_string()),
             ("auto_update", flag(self.auto_update)),
             ("sidebar_playlists", if self.sidebar_playlists { "open" } else { "closed" }.into()),
             ("release_alerts", flag(self.release_alerts)),
@@ -235,6 +243,8 @@ pub const REMOTE_PORT: u16 = 47_800;
 pub const MAX_CROSSFADE: u8 = 12;
 /// The speeds podcasts can play at.
 pub const PODCAST_SPEEDS: [f32; 6] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+/// The least bitrates (kbps) radio stations can be listed by; 0 for any.
+pub const RADIO_BITRATES: [u16; 5] = [0, 128, 192, 256, 320];
 
 /// Band gains as saved: "0,3,0,-2,1".
 fn parse_gains(text: &str) -> Option<crate::player::dsp::eq::Gains> {
@@ -271,7 +281,7 @@ mod tests {
 
     /// A file as dust writes it.
     const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
-                         notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
+                         notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
                          sync_folder=/Users/me/Dropbox\ntheme=dark\ntray=true\nvolume=0.250\n";
@@ -295,6 +305,7 @@ mod tests {
         assert_eq!((p.remote_on, p.remote_key.as_str(), p.remote_port), (true, "5f0c9e2a7b114d3e8a6f0b9c2d4e6f81", 47801));
         assert_eq!((p.party, p.party_key.as_str()), (true, "9a1b"));
         assert!(p.global_keys && p.tray);
+        assert_eq!(p.radio_min_bitrate, 320);
     }
 
     #[test]
@@ -309,7 +320,9 @@ mod tests {
 
     #[test]
     fn missing_or_odd_values_get_defaults() {
-        let p = Prefs::parse("quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nremote_port=80\nsomething else\n");
+        let p = Prefs::parse(
+            "quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nradio_min_bitrate=300\nremote_port=80\nsomething else\n",
+        );
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
@@ -324,6 +337,7 @@ mod tests {
         assert!(!p.eq_on && p.eq == [0.0; 5], "no equalizer until asked for, and a broken one is flat");
         assert!(!p.even_loudness, "loudness as mastered until asked for");
         assert_eq!(p.podcast_speed, 1.0);
+        assert_eq!(p.radio_min_bitrate, 0, "every station until asked for, and an odd bitrate is none");
         assert!(p.sync_folder.is_none() && p.device.is_empty());
         assert!(!p.remote_on && p.remote_key.is_empty() && p.remote_port == REMOTE_PORT, "no remote until asked for");
         assert!(!p.party && p.party_key.is_empty(), "no party either");

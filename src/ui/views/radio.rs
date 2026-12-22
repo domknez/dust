@@ -16,6 +16,7 @@ const ROW: f32 = 58.0;
 const LOGO: f32 = 42.0;
 /// Genre and country chips shown.
 const CHIPS: usize = 40;
+const BITRATE_MENU_WIDTH: f32 = 140.0;
 
 impl App {
     pub(in crate::ui) fn radio_page(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
@@ -73,6 +74,8 @@ impl App {
                 }
             }
             ui.add_space(12.0);
+            self.bitrate_pill(ui, acts);
+            ui.add_space(4.0);
             ui.scope(|ui| {
                 ui.set_max_width(260.0);
                 let (resp, _) = widgets::text_field(ui, &mut self.radio.query, "Find a station", false, None);
@@ -80,6 +83,24 @@ impl App {
                     acts.push(Action::Radio(RadioAction::Search(self.radio.query.clone())));
                 }
             });
+        });
+    }
+
+    /// "Any quality" or "320 kbps+": the least bitrate stations are listed by; a
+    /// click picks another.
+    fn bitrate_pill(&self, ui: &mut Ui, acts: &mut Actions) {
+        let kbps = self.prefs.radio_min_bitrate;
+        let resp = widgets::pill(ui, &bitrate_label(kbps), Some(Icon::Chevrons), false)
+            .on_hover_text("List only stations that stream at least this bitrate (not your favourites)");
+        let p = colors();
+        egui::Popup::menu(&resp).width(BITRATE_MENU_WIDTH).frame(widgets::popover_frame(ui.ctx())).show(|ui| {
+            ui.set_width(BITRATE_MENU_WIDTH);
+            for choice in crate::settings::RADIO_BITRATES {
+                if widgets::menu_row(ui, None, &bitrate_label(choice), None, choice == kbps, p.text).clicked() {
+                    acts.push(Action::Radio(RadioAction::MinBitrate(choice)));
+                    ui.close();
+                }
+            }
         });
     }
 
@@ -111,6 +132,10 @@ impl App {
         });
         ui.add_space(14.0);
     }
+}
+
+fn bitrate_label(kbps: u16) -> String {
+    if kbps == 0 { "Any quality".into() } else { format!("{kbps} kbps+") }
 }
 
 /// Chips (id, label) that wrap; the one picked is lit.
