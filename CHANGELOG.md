@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Alarm (Settings → *General*, or "Alarm on" in ⌘K): at a time on the days you pick,
+  play Flow, a favourite radio station or a playlist, the volume coming up from nothing
+  over 1–15 minutes. Not over music already playing; dust has to be open and the
+  computer awake (one that slept through it goes off on waking, up to 15 minutes late)
+
 - Radio in ⌘K: "Play" and a favourite station's name plays it; the song a station plays
   (found in the source) can be loved and saved to the Crate from there too
 - Phone remote: a *Radio* tab lists your favourite stations to play with a tap (the one

@@ -137,6 +137,7 @@ pub enum Action {
     PodcastSpeed(f32),
     Appearance(Appearance),
     Accent(super::Accent),
+    Alarm(super::views::AlarmChange),
     /// Draw text and controls this much bigger (one of the settings' scales).
     UiScale(f32),
     ToggleReportListens,
@@ -336,6 +337,7 @@ impl App {
             Action::PodcastSpeed(speed) => self.set_podcast_speed(speed),
             Action::Appearance(appearance) => self.set_appearance(appearance),
             Action::Accent(accent) => self.set_accent(ctx, accent),
+            Action::Alarm(change) => self.alarm_change(change),
             Action::UiScale(scale) => {
                 ctx.set_zoom_factor(scale);
                 self.prefs.update(|p| p.ui_scale = scale);

@@ -104,6 +104,7 @@ enum Needs {
 const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::General, "Appearance", "theme dark light system mode", Needs::Nothing),
     (Section::General, "Size", "size scale zoom bigger smaller text font larger", Needs::Nothing),
+    (Section::General, "Alarm", "alarm wake up morning clock wake-up radio fade", Needs::Nothing),
     (Section::General, "Accent", "accent colour color tint lime mint sky violet rose amber", Needs::Nothing),
     (Section::General, "Notify on track change", "notifications", Needs::Notify),
     (Section::Account, "Log out", "sign out profile switch account", Needs::Nothing),
@@ -329,6 +330,8 @@ impl App {
         }
         self.tray_settings(ui, acts);
         self.global_keys_settings(ui, acts);
+        ui.add_space(14.0);
+        self.alarm_settings(ui, acts);
     }
 
     /// The menu bar (tray) icon: on or off.

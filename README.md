@@ -128,6 +128,11 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   to an hour the music fades out over 30 seconds and pauses (your volume is back for
   the next play), or it stops at the end of the track, the album (after its last track
   in the queue) or the queue (even on repeat); the next track waits for play
+- **Alarm:** Settings → *General* → *Alarm* (or "Alarm on" in `⌘K`): at a time, on the
+  days you pick, dust plays Flow, a favourite radio station or a playlist, the volume
+  coming up from nothing over 1 to 15 minutes (turn it yourself and it stays there).
+  It doesn't go off over music already playing. dust has to be open and the computer
+  awake; one that slept through it goes off on waking, up to 15 minutes late
 - **Gapless and crossfade:** tracks follow each other without a gap (the silence
   encoders add at the start and end is cut). Settings → *Sound* sets a crossfade of up
   to 12 seconds, each track blending into the next; never between tracks of the same
@@ -431,7 +436,7 @@ Click your name at the bottom of the sidebar (or `⌘,`). Settings has a search 
 (it finds a setting by its name or other words for it: "eq", "scrobble", "speaker") and
 a list of sections on the left:
 
-- **General:** appearance (System, Dark or Light), the accent colour, the size of text and controls, and track notifications
+- **General:** appearance (System, Dark or Light), the accent colour, the size of text and controls, track notifications and the alarm
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for

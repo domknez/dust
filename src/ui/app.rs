@@ -156,6 +156,7 @@ pub struct App {
     pub(super) radio: super::radio::RadioState,
     /// The song the station playing names, as the source's track.
     pub(super) radio_song: super::radio_song::RadioSong,
+    pub(super) alarm: super::alarm::AlarmState,
     /// Last.fm and ListenBrainz: who's signed in, and the scrobbler.
     pub(super) scrobbling: super::scrobbling::Scrobbling,
     /// A playlist being imported from a file.
@@ -301,6 +302,7 @@ impl App {
             episodes,
             radio,
             radio_song: Default::default(),
+            alarm: Default::default(),
             scrobbling: super::scrobbling::Scrobbling::off(),
             importing: Default::default(),
             palette: None,
@@ -687,7 +689,8 @@ impl App {
     /// Save volume once it settles (not on every slider step) and reselect the
     /// remembered speaker as soon as it shows up on the network.
     fn persist_playback(&mut self, st: &Status) {
-        if self.volume_drag.is_none() && (st.volume - self.prefs.volume).abs() > 0.001 {
+        // Not while the alarm turns it up: what it was set to stays.
+        if self.volume_drag.is_none() && !self.alarm.fading() && (st.volume - self.prefs.volume).abs() > 0.001 {
             self.prefs.update(|p| p.volume = st.volume);
         }
         if let Some(name) = &self.restore_output
@@ -877,6 +880,7 @@ impl App {
         }
         self.notify_new_track(ctx, &st);
         self.remote_tick(ctx, &st);
+        self.alarm_tick(ctx, &st);
         self.global_keys_tick(ctx, Some(&st));
         self.tray_tick(ctx, Some(&st));
         // Also in the mini player, so an error doesn't show late, once back.

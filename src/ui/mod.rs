@@ -25,6 +25,7 @@
 //! - [`state`], [`format`], [`files`], [`covers`]: supporting pieces
 
 mod action;
+pub(crate) mod alarm;
 mod app;
 mod bans;
 mod browse;

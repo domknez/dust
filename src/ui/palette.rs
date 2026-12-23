@@ -171,6 +171,10 @@ impl App {
         if st.sleep.is_some() {
             all.push(Command::new("Player", "Sleep timer off", || vec![Action::Sleep(None)]));
         }
+        let alarm = self.prefs.alarm_on;
+        all.push(Command::new("Player", if alarm { "Alarm off" } else { "Alarm on" }, move || {
+            vec![Action::Alarm(crate::ui::views::AlarmChange::On(!alarm))]
+        }));
         let eq = self.prefs.eq_on;
         all.push(Command::new("Player", if eq { "Equalizer off" } else { "Equalizer on" }, move || vec![Action::Eq(!eq)]));
         if st.track.as_ref().is_some_and(crate::model::Track::is_episode) {

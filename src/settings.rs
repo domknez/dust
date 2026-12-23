@@ -75,6 +75,15 @@ pub struct Prefs {
     /// The songs radio stations play are looked up in the source, to love them
     /// or save them to the Crate.
     pub radio_songs: bool,
+    /// The alarm is set: at `alarm_at` (minutes after midnight) on `alarm_days`
+    /// (bits, Monday first), it plays `alarm_play`, the volume coming up over
+    /// `alarm_fade` minutes. `alarm_last` is the day it last went off.
+    pub alarm_on: bool,
+    pub alarm_at: u16,
+    pub alarm_days: u8,
+    pub alarm_play: String,
+    pub alarm_fade: u8,
+    pub alarm_last: String,
     /// AirPlay speakers are looked for on the network.
     pub airplay: bool,
     /// Artist pages show genres, looked up on MusicBrainz.
@@ -156,6 +165,12 @@ impl Prefs {
             history_on: get("history") != Some("false"),
             lyrics: get("lyrics") != Some("false"),
             radio_songs: get("radio_songs") != Some("false"),
+            alarm_on: get("alarm") == Some("true"),
+            alarm_at: get("alarm_at").and_then(|v| v.parse::<u16>().ok()).filter(|v| *v < 24 * 60).unwrap_or(7 * 60),
+            alarm_days: get("alarm_days").and_then(|v| v.parse::<u8>().ok()).map_or(crate::ui::alarm::WEEKDAYS, |d| d & 0x7f),
+            alarm_play: get("alarm_play").unwrap_or("flow").to_string(),
+            alarm_fade: get("alarm_fade").and_then(|v| v.parse::<u8>().ok()).filter(|v| crate::ui::alarm::FADES.contains(v)).unwrap_or(5),
+            alarm_last: get("alarm_last").unwrap_or_default().to_string(),
             airplay: get("airplay") != Some("false"),
             genres: get("genres") != Some("false"),
             notify_tracks: get("notify_tracks") == Some("true"),
@@ -204,7 +219,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 38] {
+    fn values(&self) -> [(&'static str, String); 44] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -230,6 +245,12 @@ impl Prefs {
             ("history", flag(self.history_on)),
             ("lyrics", flag(self.lyrics)),
             ("radio_songs", flag(self.radio_songs)),
+            ("alarm", flag(self.alarm_on)),
+            ("alarm_at", self.alarm_at.to_string()),
+            ("alarm_days", self.alarm_days.to_string()),
+            ("alarm_play", self.alarm_play.clone()),
+            ("alarm_fade", self.alarm_fade.to_string()),
+            ("alarm_last", self.alarm_last.clone()),
             ("airplay", flag(self.airplay)),
             ("genres", flag(self.genres)),
             ("notify_tracks", flag(self.notify_tracks)),
@@ -295,7 +316,7 @@ mod tests {
     use super::*;
 
     /// A file as dust writes it.
-    const SAVED: &str = "accent=sky\nairplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
+    const SAVED: &str = "accent=sky\nairplay=false\nalarm=true\nalarm_at=405\nalarm_days=96\nalarm_fade=10\nalarm_last=2026-12-24\nalarm_play=station:radio:u1\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
                          notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nradio_songs=false\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
@@ -323,6 +344,8 @@ mod tests {
         assert!(p.global_keys && p.tray);
         assert_eq!(p.radio_min_bitrate, 320);
         assert!(!p.radio_songs);
+        assert_eq!((p.alarm_on, p.alarm_at, p.alarm_days, p.alarm_fade), (true, 405, 96, 10));
+        assert_eq!((p.alarm_play.as_str(), p.alarm_last.as_str()), ("station:radio:u1", "2026-12-24"));
     }
 
     #[test]
@@ -356,6 +379,7 @@ mod tests {
         assert!(!p.even_loudness, "loudness as mastered until asked for");
         assert_eq!(p.podcast_speed, 1.0);
         assert_eq!(p.radio_min_bitrate, 0, "every station until asked for, and an odd bitrate is none");
+        assert!(!p.alarm_on && p.alarm_at == 420 && p.alarm_days == crate::ui::alarm::WEEKDAYS && p.alarm_fade == 5, "no alarm until set");
         assert!(p.sync_folder.is_none() && p.device.is_empty());
         assert!(!p.remote_on && p.remote_key.is_empty() && p.remote_port == REMOTE_PORT, "no remote until asked for");
         assert!(!p.party && p.party_key.is_empty(), "no party either");

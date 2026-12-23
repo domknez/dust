@@ -1,6 +1,7 @@
 //! Screens and panels, each an `impl App` block drawing one part of the window.
 
 mod account_menu;
+mod alarm_settings;
 mod artist;
 mod artists;
 mod channel;
@@ -25,6 +26,7 @@ mod sleep_timer;
 mod stage;
 mod sync_settings;
 
+pub use alarm_settings::AlarmChange;
 pub use crate_view::{Crates, Filter};
 pub use lyrics::LyricsState;
 pub use play_history::HistoryView;
