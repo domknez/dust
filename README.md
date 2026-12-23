@@ -176,10 +176,12 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   Paused and played again, a station picks up live rather than where it was paused, and
   a dropped stream is connected again. MP3, AAC and Ogg streams play (not HLS)
 - **Keep a song you hear:** each song a station names is looked up in the source in use
-  (Deezer, your server or your files) by artist and title. Found, the heart and + by it
-  like it or add it to a playlist, and its right-click menu saves it to the Crate, as
-  with any track. Not found, the right-click menu saves its name to the Crate as a note
-  or searches for it. Only the source's track is kept, nothing of the stream
+  (Deezer, your server or your files) by artist and title, and a heart shows by it: dim
+  while it's looked up, faint when the source hasn't got it. Found, a click loves it
+  there and saves it to the Crate ("Heard on" the station), and + adds it to a
+  playlist; its right-click menu has the rest. Not found, the right-click menu saves its
+  name to the Crate as a note or searches for it. Only the source's track is kept,
+  nothing of the stream. Off in Settings → *Features* (*Radio songs in …*)
 - Stations aren't songs of the source: they're not liked, banned, mixed or reported, and
   stay out of the play history. The sleep timer's *end of track* stops when the station
   moves on to the next song

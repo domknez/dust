@@ -3,8 +3,10 @@
 ## Unreleased
 
 - Radio: keep a song you hear. Each song a station names is looked up in the source in
-  use; found, like it, add it to a playlist or save it to the Crate from the player bar.
-  Not found, save its name to the Crate as a note or search for it
+  use, and a heart shows by it in the player bar (dim while looking, faint when not
+  found). Found, one click loves it and saves it to the Crate with the station it was
+  heard on, and + adds it to a playlist; not found, the right-click menu saves its name
+  to the Crate as a note or searches for it. Can be turned off in Settings → *Features*
 - Radio: *Genres* picks a genre the same way as a country: from a list you can type in
   to narrow (the 200 genres with the most stations, most first), and Enter looks for a
   genre that isn't listed

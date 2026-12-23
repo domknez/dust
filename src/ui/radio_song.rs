@@ -4,9 +4,19 @@
 //! the source's own track is kept; nothing of the stream is.
 
 use super::app::App;
+use super::crate_store::Thing;
 use super::load::Load;
-use crate::model::Track;
+use crate::model::{Likeable, Track};
 use crate::player::Status;
+use eframe::egui;
+
+/// Where the look-up of the song a station plays is.
+pub enum Lookup<'a> {
+    Looking,
+    Found(&'a Track),
+    /// The source hasn't got it (or the station doesn't say "Artist - Title").
+    Missing,
+}
 
 #[derive(Default)]
 pub struct RadioSong {
@@ -17,19 +27,39 @@ pub struct RadioSong {
 }
 
 impl RadioSong {
+    /// The look-up of the song `st` says a station plays; None when no station
+    /// names a song.
+    pub fn lookup(&self, st: &Status) -> Option<Lookup<'_>> {
+        let live = st.track.as_ref().filter(|t| t.is_radio()).and(st.live.as_deref())?;
+        if self.searched.as_deref() != Some(live) || self.found.is_loading() {
+            return Some(Lookup::Looking);
+        }
+        Some(match self.found.ready() {
+            Some(Some(track)) => Lookup::Found(track),
+            _ => Lookup::Missing,
+        })
+    }
+
     /// The source's track for the song `st` says a station plays, once found.
     pub fn found(&self, st: &Status) -> Option<&Track> {
-        let live = st.track.as_ref().filter(|t| t.is_radio()).and(st.live.as_deref())?;
-        if self.searched.as_deref() != Some(live) {
-            return None;
+        match self.lookup(st)? {
+            Lookup::Found(track) => Some(track),
+            _ => None,
         }
-        self.found.ready()?.as_ref()
     }
+}
+
+/// The name of the station playing (as `st` has it).
+pub fn station(st: &Status) -> String {
+    st.queue.get(st.index).filter(|t| t.is_radio()).map(|t| t.title.clone()).unwrap_or_default()
 }
 
 impl App {
     /// Look up each new song the station playing names (one search a song).
     pub(super) fn find_radio_song(&mut self, st: &Status) {
+        if !self.prefs.radio_songs {
+            return;
+        }
         let song = &mut self.radio_song;
         if let Some(e) = song.found.poll() {
             log_debug!("radio song: {e}");
@@ -47,6 +77,33 @@ impl App {
             let results = client.search(&format!("{artist} {title}"))?;
             Ok(best_match(results.tracks, &artist, &title))
         });
+    }
+}
+
+impl App {
+    /// The heart on the song a station plays: love it in the source and save it to
+    /// the Crate (from `station`), in one go; or take the love back (the Crate
+    /// keeps it).
+    pub(super) fn love_radio_song(&mut self, ctx: &egui::Context, song: Track, station: String) {
+        let what = Likeable::Track(song.id.clone());
+        let loving = !self.library.likes.likes.contains(&what);
+        self.toggle_like(what);
+        if !loving {
+            return;
+        }
+        let saved = self.prefs.crate_on
+            && self.client.as_ref().is_some_and(|client| {
+                let source = client.data_key();
+                let thing = Thing::Track(song.clone());
+                self.crates.store.find(source, &thing).is_none() && {
+                    let from = if station.is_empty() { String::new() } else { format!("Heard on {station}") };
+                    self.crates.store.add(source, thing, &from, "");
+                    true
+                }
+            });
+        let name = format!("{} – {}", song.artist, song.title);
+        let message = if saved { format!("Loved {name} and saved it to your Crate") } else { format!("Loved {name}") };
+        self.toasts.info(ctx, message);
     }
 }
 
@@ -116,5 +173,27 @@ mod tests {
         assert_eq!(best_match(tracks.clone(), "Daft Punk feat. Romanthony", "One More Time").map(|t| t.id), Some(Track::test(2).id));
         assert!(best_match(tracks.clone(), "Britney Spears", "One More Time").is_none(), "another artist's song of that name");
         assert!(best_match(tracks, "Daft Punk", "Around the World").is_none());
+    }
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+    use crate::ui::action::Action;
+    use crate::ui::app::testing::{TestApp, deezer, track};
+
+    #[test]
+    fn the_heart_loves_the_song_and_keeps_it_in_the_crate() {
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        let song = track(7, true);
+        let what = Likeable::Track(song.id.clone());
+        t.update(Action::LoveRadioSong(song.clone(), "Jazz FM".into()));
+        assert!(t.app.library.likes.likes.contains(&what));
+        let entry = t.app.crates.store.find("deezer", &Thing::Track(song.clone())).expect("in the Crate");
+        assert_eq!(entry.from, "Heard on Jazz FM");
+        t.update(Action::LoveRadioSong(song.clone(), "Jazz FM".into()));
+        assert!(!t.app.library.likes.likes.contains(&what), "a second click takes the love back");
+        assert!(t.app.crates.store.find("deezer", &Thing::Track(song)).is_some(), "the Crate keeps it");
     }
 }

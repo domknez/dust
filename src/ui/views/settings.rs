@@ -753,6 +753,9 @@ impl App {
         row(ui, acts, Switch::History, "Play history", sub, true);
         row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button", false);
         row(ui, acts, Switch::Genres, "Artist genres", "Genre tags on artist pages, looked up on MusicBrainz", false);
+        let source = self.client.as_ref().map_or("the source", |c| c.id().name);
+        let sub = format!("Each song a radio station plays is looked up in {source}: the heart loves it there and saves it to your Crate");
+        row(ui, acts, Switch::RadioSongs, &format!("Radio songs in {source}"), &sub, false);
     }
 
     /// Which pages the sidebar lists (Home and Search always).

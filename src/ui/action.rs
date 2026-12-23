@@ -86,6 +86,9 @@ pub enum Action {
     SaveToCrate(Thing, String),
     /// A note into the Crate.
     CrateNote(String),
+    /// Love the song a radio station plays (found in the source) and save it to
+    /// the Crate, saying which station; or take the love back.
+    LoveRadioSong(Track, String),
     /// Change (or remove) an entry in the Crate.
     Crate(Change),
     /// The Crate page, with this entry shown and/or this filter.
@@ -299,6 +302,7 @@ impl App {
             Action::PlayNow(_) => {}
             Action::SaveToCrate(thing, from) => self.save_to_crate(ctx, thing, from),
             Action::CrateNote(note) => self.crate_note(note),
+            Action::LoveRadioSong(song, station) => self.love_radio_song(ctx, song, station),
             Action::Crate(change) => self.crates.store.change(change),
             Action::OpenCrate(entry, filter) => self.open_crate(entry, filter),
             Action::PlayCrate => self.play_crate(),

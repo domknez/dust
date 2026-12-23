@@ -7,6 +7,7 @@ use crate::player::{Cmd, Repeat, State, Status};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::format::mmss;
+use crate::ui::radio_song::{self, Lookup};
 use crate::ui::state::{Coll, View};
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
@@ -104,7 +105,8 @@ impl App {
             })
             .response;
         if let Some(track) = &st.track {
-            match self.radio_song.found(st).cloned() {
+            let found = self.radio_song.found(st).filter(|_| self.prefs.radio_songs).cloned();
+            match found {
                 // The song a station plays, found in the source: its menu.
                 Some(song) => self.now_playing_menu(&shown, &song, acts),
                 None if track.is_radio() => radio_song_menu(&shown, st, acts),
@@ -126,19 +128,18 @@ impl App {
                 |text: &str, style: ty::Text| ui.painter().layout_no_wrap(text.to_string(), style.font(), colors().text).size().x;
             let used = text_width(&track.title, ty::TITLE.strong()).max(text_width(&track.artist, ty::SECONDARY)).min(width);
             let heart = pos2(x + used + 22.0, area.center().y);
-            // Episodes and stations can't be liked; the song a station plays can,
-            // once found in the source.
-            let song = if track.is_song() { Some(track.clone()) } else { self.radio_song.found(st).cloned() };
-            if let Some(song) = song {
-                let what = Likeable::Track(song.id.clone());
+            // Episodes and stations can't be liked; the song a station plays can.
+            if track.is_song() {
+                let what = Likeable::Track(track.id.clone());
                 let liked = self.library.likes.likes.contains(&what);
-                let hint = if track.is_radio() { format!("{} – {}", song.artist, song.title) } else { String::new() };
-                let heart = widgets::heart_at(ui, heart, "now-playing", liked, 16.0);
-                let heart = if hint.is_empty() { heart } else { heart.on_hover_text(hint) };
-                if heart.clicked() {
+                if widgets::heart_at(ui, heart, "now-playing", liked, 16.0).clicked() {
                     acts.push(Action::ToggleLike(what));
                 }
-                self.add_button(ui, pos2(heart.rect.center().x + 26.0, heart.rect.center().y), &song, acts);
+                self.add_button(ui, pos2(heart.x + 26.0, heart.y), track, acts);
+            } else if self.prefs.radio_songs
+                && let Some(lookup) = self.radio_song.lookup(st)
+            {
+                self.radio_song_heart(ui, heart, lookup, st, acts);
             }
             // Cover and title open the album (an episode's podcast).
             let album = Coll::origin_of(track);
@@ -179,6 +180,41 @@ impl App {
         if st.state == State::Loading {
             let spot = Rect::from_center_size(pos2(area.left() + art_size / 2.0, area.center().y), Vec2::splat(art_size));
             ui.put(spot, egui::Spinner::new().size(20.0));
+        }
+    }
+
+    /// The heart on the song a station plays: dim while it's looked up, faint
+    /// when the source hasn't got it; found, a click loves it and saves it to the
+    /// Crate (and + adds it to a playlist).
+    fn radio_song_heart(&self, ui: &mut Ui, center: egui::Pos2, lookup: Lookup, st: &Status, acts: &mut Actions) {
+        let source = self.client.as_ref().map_or("the source", |c| c.id().name);
+        match lookup {
+            Lookup::Found(song) => {
+                let liked = self.library.likes.likes.contains(&Likeable::Track(song.id.clone()));
+                let tip = if liked {
+                    format!("{} – {}: loved on {source}", song.artist, song.title)
+                } else {
+                    format!("Love {} – {} on {source} and save it to your Crate", song.artist, song.title)
+                };
+                if widgets::heart_at(ui, center, "now-playing", liked, 16.0).on_hover_text(tip).clicked() {
+                    acts.push(Action::LoveRadioSong(song.clone(), radio_song::station(st)));
+                }
+                self.add_button(ui, pos2(center.x + 26.0, center.y), song, acts);
+            }
+            Lookup::Looking | Lookup::Missing => {
+                let (tip, alpha) = match lookup {
+                    Lookup::Looking => (format!("Looking for this song on {source}…"), 0.5),
+                    _ => (format!("Not on {source}. Right-click to save its name to your Crate"), 0.3),
+                };
+                let rect = Rect::from_center_size(center, Vec2::splat(28.0));
+                ui.interact(rect, ui.scope_id().with("radio-song-heart"), Sense::hover()).on_hover_text(tip);
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(center, Vec2::splat(16.0)),
+                    Icon::HeartOutline,
+                    colors().dim.gamma_multiply(alpha),
+                );
+            }
         }
     }
 
@@ -413,7 +449,7 @@ fn radio_song_menu(shown: &egui::Response, st: &Status, acts: &mut Actions) {
     let Some(live) = st.live.as_deref() else { return };
     let (artist, title) = crate::radio::split_title(live);
     let song = artist.map_or_else(|| title.to_string(), |artist| format!("{artist} – {title}"));
-    let station = st.queue.get(st.index).filter(|t| t.is_radio()).map(|t| t.title.clone());
+    let station = Some(radio_song::station(st)).filter(|s| !s.is_empty());
     shown.container_context_menu(|ui| {
         let p = colors();
         if widgets::crate_offered(ui)

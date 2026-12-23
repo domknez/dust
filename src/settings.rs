@@ -68,6 +68,9 @@ pub struct Prefs {
     pub history_on: bool,
     /// The lyrics page and its button.
     pub lyrics: bool,
+    /// The songs radio stations play are looked up in the source, to love them
+    /// or save them to the Crate.
+    pub radio_songs: bool,
     /// AirPlay speakers are looked for on the network.
     pub airplay: bool,
     /// Artist pages show genres, looked up on MusicBrainz.
@@ -146,6 +149,7 @@ impl Prefs {
             crate_on: get("crate") != Some("false"),
             history_on: get("history") != Some("false"),
             lyrics: get("lyrics") != Some("false"),
+            radio_songs: get("radio_songs") != Some("false"),
             airplay: get("airplay") != Some("false"),
             genres: get("genres") != Some("false"),
             notify_tracks: get("notify_tracks") == Some("true"),
@@ -194,7 +198,7 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 35] {
+    fn values(&self) -> [(&'static str, String); 36] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
@@ -217,6 +221,7 @@ impl Prefs {
             ("crate", flag(self.crate_on)),
             ("history", flag(self.history_on)),
             ("lyrics", flag(self.lyrics)),
+            ("radio_songs", flag(self.radio_songs)),
             ("airplay", flag(self.airplay)),
             ("genres", flag(self.genres)),
             ("notify_tracks", flag(self.notify_tracks)),
@@ -281,7 +286,7 @@ mod tests {
 
     /// A file as dust writes it.
     const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
-                         notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
+                         notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nradio_songs=false\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
                          sync_folder=/Users/me/Dropbox\ntheme=dark\ntray=true\nvolume=0.250\n";
@@ -306,6 +311,7 @@ mod tests {
         assert_eq!((p.party, p.party_key.as_str()), (true, "9a1b"));
         assert!(p.global_keys && p.tray);
         assert_eq!(p.radio_min_bitrate, 320);
+        assert!(!p.radio_songs);
     }
 
     #[test]

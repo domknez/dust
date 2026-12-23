@@ -117,6 +117,7 @@ pub enum Switch {
     Lyrics,
     AirPlay,
     Genres,
+    RadioSongs,
     Page(Page),
 }
 
@@ -148,6 +149,7 @@ impl App {
             Switch::Lyrics => self.prefs.lyrics,
             Switch::AirPlay => self.prefs.airplay,
             Switch::Genres => self.prefs.genres,
+            Switch::RadioSongs => self.prefs.radio_songs,
             Switch::Page(page) => !self.prefs.hidden_pages.iter().any(|k| k == page.key()),
         }
     }
@@ -197,6 +199,7 @@ impl App {
             Switch::Lyrics => p.lyrics = on,
             Switch::AirPlay => p.airplay = on,
             Switch::Genres => p.genres = on,
+            Switch::RadioSongs => p.radio_songs = on,
             Switch::Page(page) => {
                 p.hidden_pages.retain(|k| k != page.key());
                 if !on {
