@@ -17,8 +17,6 @@ use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Ui, UiBuilder, Vec2, ViewportCommand, pos2, vec2};
 use std::time::{Duration, Instant};
 
-/// Cover size asked for, px.
-const COVER_PX: u32 = 1000;
 /// The controls fade after the mouse rests this long.
 const IDLE: Duration = Duration::from_secs(3);
 /// How much of the cover's colour goes into the background.
@@ -115,7 +113,7 @@ impl App {
         let full = ui.max_rect();
         let p = colors();
         let art = st.track.as_ref().and_then(|t| t.art.as_ref());
-        let loaded = art.and_then(|a| self.covers.tint(a, COVER_PX));
+        let loaded = art.and_then(|a| self.covers.tint(a, metrics::STAGE_PX));
         let tint = match (self.stage.as_mut(), loaded) {
             (Some(stage), Some(tint)) => *stage.tint.insert(tint),
             (Some(stage), None) if art.is_some() => stage.tint.unwrap_or(p.bg),
@@ -148,7 +146,7 @@ impl App {
         let side = (column.height() - below).min(column.width()).min(full.height() * 0.6).max(TRANSPORT_WIDTH);
         let top = column.center().y - (side + below) / 2.0;
         let cover = Rect::from_min_size(pos2(column.center().x - side / 2.0, top), Vec2::splat(side));
-        widgets::cover(ui, &mut self.covers, art, COVER_PX, cover, metrics::radius::CARD);
+        widgets::cover(ui, &mut self.covers, art, metrics::STAGE_PX, cover, metrics::radius::CARD);
         if st.state == State::Loading {
             ui.put(cover, egui::Spinner::new().size(32.0));
         }

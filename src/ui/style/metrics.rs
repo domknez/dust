@@ -58,6 +58,8 @@ pub const LOGO: f32 = 112.0;
 // Artwork (pixels requested from the CDN: ~2x the on-screen size for Retina)
 pub const THUMB_PX: u32 = 80;
 pub const NOW_PLAYING_PX: u32 = 112;
+/// The full-screen player's cover, px.
+pub const STAGE_PX: u32 = 1000;
 pub const HEADER_PX: u32 = 400;
 pub const HOME_CARD_PX: u32 = 336;
 pub const GRID_CARD_PX: u32 = 352;

@@ -12,7 +12,7 @@ pub mod palette;
 pub mod typography;
 
 pub use metrics::radius;
-pub use palette::{Appearance, colors};
+pub use palette::{Accent, Appearance, colors};
 
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use std::sync::Arc;
@@ -43,9 +43,10 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// Switch palettes and restyle egui's built-in widgets to match.
-pub fn apply(ctx: &egui::Context, dark: bool) {
+/// Switch palettes (theme and accent) and restyle egui's built-in widgets to match.
+pub fn apply(ctx: &egui::Context, dark: bool, accent: Accent) {
     palette::set_dark(dark);
+    palette::set_accent(accent);
     let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
     ctx.set_theme(theme);
     ctx.set_visuals_of(theme, visuals(dark));

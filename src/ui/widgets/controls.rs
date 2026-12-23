@@ -287,7 +287,7 @@ fn wave_levels(seed: u64, n: usize) -> Vec<f32> {
 }
 
 /// Segmented control filling the available width; returns the clicked index.
-pub fn segmented(ui: &mut Ui, items: &[(Icon, &str)], selected: usize) -> Option<usize> {
+pub fn segmented(ui: &mut Ui, items: &[(Option<Icon>, &str)], selected: usize) -> Option<usize> {
     let p = colors();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL), p.bg);
@@ -311,9 +311,12 @@ pub fn segmented(ui: &mut Ui, items: &[(Icon, &str)], selected: usize) -> Option
         };
         let style = if on { ty::SECONDARY.strong() } else { ty::SECONDARY };
         let galley = ui.painter().layout_no_wrap(label.to_string(), style.font(), color);
-        let x = seg.center().x - (14.0 + 6.0 + galley.size().x) / 2.0;
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 7.0, seg.center().y), Vec2::splat(14.0)), *icon, color);
-        text_left(ui.painter(), pos2(x + 20.0, seg.center().y), label, style, color, galley.size().x + 1.0);
+        let icon_width = if icon.is_some() { 14.0 + 6.0 } else { 0.0 };
+        let x = seg.center().x - (icon_width + galley.size().x) / 2.0;
+        if let Some(icon) = icon {
+            icons::paint(ui.painter(), Rect::from_center_size(pos2(x + 7.0, seg.center().y), Vec2::splat(14.0)), *icon, color);
+        }
+        text_left(ui.painter(), pos2(x + icon_width, seg.center().y), label, style, color, galley.size().x + 1.0);
         if resp.clicked() {
             clicked = Some(i);
         }

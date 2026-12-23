@@ -26,6 +26,12 @@ const MAX_COVER: u64 = 4 * 1024 * 1024;
 
 const PAGE: &str = include_str!("page.html");
 const GUEST_PAGE: &str = include_str!("guest.html");
+
+/// A page in the accent dust uses (they're written in lime).
+fn in_accent(page: &str) -> String {
+    let (fill, on_fill) = crate::ui::accent_css();
+    page.replace("--accent: #c6f36b; --on-accent: #1a1f0a;", &format!("--accent: {fill}; --on-accent: {on_fill};"))
+}
 const LOCKED: &str = "<!doctype html><meta name=viewport content=\"width=device-width\"><title>dust</title>\
     <body style=\"font:17px -apple-system,system-ui,sans-serif;background:#1e1f22;color:#d8d8dc;padding:2em\">\
     <h2>dust</h2><p>Scan the QR code in dust's Settings → Devices → Phone remote to use this phone as a remote.</p>\
@@ -225,7 +231,7 @@ fn answer(request: &Request, shared: &Shared) -> Reply {
         };
     }
     match (method, path) {
-        ("GET", "/") => Reply::new("200 OK", "text/html; charset=utf-8", PAGE),
+        ("GET", "/") => Reply::new("200 OK", "text/html; charset=utf-8", in_accent(PAGE)),
         ("GET", "/api/state") => {
             let state = api::state(&shared.player.status(), &shared.view());
             Reply::new("200 OK", "application/json", state.to_string())
@@ -261,7 +267,7 @@ fn new_guest_id() -> String {
 fn answer_guest(request: &Request, method: &str, shared: &Shared) -> Reply {
     match (method, request.path.as_str()) {
         ("GET", "/") => {
-            let mut reply = Reply::new("200 OK", "text/html; charset=utf-8", GUEST_PAGE);
+            let mut reply = Reply::new("200 OK", "text/html; charset=utf-8", in_accent(GUEST_PAGE));
             // Let in before ids were given (or the cookie went): one now.
             if request.guest_id.is_none() {
                 reply.headers.push(set_cookie("dust_guest_id", &new_guest_id()));
@@ -401,6 +407,13 @@ fn image_kind(kind: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_are_written_in_lime_so_the_accent_can_replace_it() {
+        for page in [PAGE, GUEST_PAGE] {
+            assert!(page.contains("--accent: #c6f36b; --on-accent: #1a1f0a;"));
+        }
+    }
 
     fn read(text: &str) -> Result<Request, String> {
         Request::read(&mut std::io::Cursor::new(text.as_bytes().to_vec()))
