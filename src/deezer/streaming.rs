@@ -34,23 +34,27 @@ impl Deezer {
             }
             Origin::Server(_) | Origin::File(_) | Origin::Radio(_) => return Err(Error::Other("not a Deezer track".into())),
         };
-        let with_id = |(url, format): (String, Format), song_id| StreamSource { url, format, song_id, duration: track.duration };
+        let with_id = |(url, format): (String, Format), song_id| {
+            let format = if format == Format::File { self.upload_format(&url, track.duration) } else { format };
+            StreamSource { url, format, song_id, duration: track.duration }
+        };
+        let formats = if super::parse::is_upload(&track.id) { UPLOAD_FORMATS } else { api_formats(quality) };
         // The play history keeps tracks without their token: straight to a fresh one.
         let mut first_error = None;
         if !song.token.is_empty() {
-            match self.media_url(&song.token, quality) {
+            match self.media_url(&song.token, formats) {
                 Ok(found) => return Ok(with_id(found, track.id.clone())),
                 Err(e) if stops_every_track(&e) => return Err(e),
                 Err(e) => first_error = Some(e),
             }
         }
-        let first_error = match self.refresh_token(&track.id).and_then(|t| self.media_url(&t, quality)) {
+        let first_error = match self.refresh_token(&track.id).and_then(|t| self.media_url(&t, formats)) {
             Ok(found) => return Ok(with_id(found, track.id.clone())),
             Err(e) if stops_every_track(&e) => return Err(e),
             Err(e) => first_error.unwrap_or(e),
         };
         let Some((id, token)) = &song.fallback else { return Err(first_error) };
-        match self.media_url(token, quality) {
+        match self.media_url(token, formats) {
             Ok(found) => Ok(with_id(found, TrackId::from(*id))),
             Err(e) if stops_every_track(&e) => Err(e),
             // Why the track itself can't play says more than why its stand-in can't.
@@ -88,7 +92,7 @@ impl Deezer {
     /// chunk. Returns the reader and the offset actually used.
     pub fn open_stream(&self, source: &StreamSource, offset: u64) -> Result<(Box<dyn Read + Send + Sync>, u64)> {
         // The song's number is its decryption key.
-        let song: u64 = source.song_id.as_str().parse().map_err(|_| Error::Other(format!("not a Deezer song id: {}", source.song_id)))?;
+        let song: i64 = source.song_id.as_str().parse().map_err(|_| Error::Other(format!("not a Deezer song id: {}", source.song_id)))?;
         let offset = offset - offset % CHUNK as u64;
         // No overall deadline: a track streams for minutes and may sit paused.
         // Prefetch bounds each wait for data instead.
@@ -111,8 +115,15 @@ impl Deezer {
         r["data"][0]["TRACK_TOKEN"].as_str().map(str::to_string).ok_or(Error::NotAvailable)
     }
 
-    fn media_url(&self, token: &str, quality: Quality) -> Result<(String, Format)> {
-        let formats: Vec<Value> = api_formats(quality).iter().map(|f| json!({"cipher": "BF_CBC_STRIPE", "format": f})).collect();
+    /// An upload's MP3 is the listener's own, at whatever bitrate: worked out from
+    /// its size to jump within it, or played from the start when the CDN won't say.
+    fn upload_format(&self, url: &str, duration: u32) -> Format {
+        let kbps = self.file_size(url).zip(Some(duration).filter(|d| *d > 0)).map(|(size, secs)| bitrate(size, secs));
+        kbps.filter(|k| *k > 0).map_or(Format::File, Format::Mp3)
+    }
+
+    fn media_url(&self, token: &str, formats: &[&str]) -> Result<(String, Format)> {
+        let formats: Vec<Value> = formats.iter().map(|f| json!({"cipher": "BF_CBC_STRIPE", "format": f})).collect();
         let body = json!({
             "license_token": self.0.license_token,
             "media": [{"type": "FULL", "formats": formats}],
@@ -154,10 +165,20 @@ fn api_formats(quality: Quality) -> &'static [&'static str] {
     }
 }
 
-/// The format the media service named.
+/// The media service's name for the listener's uploads: their MP3 as it was.
+const UPLOAD_FORMATS: &[&str] = &["MP3_MISC"];
+
+/// Kbps of a `size`-byte file lasting `secs`.
+fn bitrate(size: u64, secs: u32) -> u32 {
+    u32::try_from(size * 8 / 1000 / u64::from(secs)).unwrap_or(0)
+}
+
+/// The format the media service named; [`Format::File`] for an upload's MP3, its
+/// bitrate unknown.
 fn format_from_api(name: Option<&str>) -> Format {
     match name {
         Some("FLAC") => Format::Flac,
+        Some("MP3_MISC") => Format::File,
         Some("MP3_128") => Format::Mp3(128),
         _ => Format::Mp3(320),
     }
@@ -184,5 +205,7 @@ mod tests {
         assert_eq!(format_from_api(Some("FLAC")), Format::Flac);
         assert_eq!(format_from_api(Some("MP3_128")), Format::Mp3(128));
         assert_eq!(format_from_api(None), Format::Mp3(320));
+        assert_eq!(format_from_api(Some("MP3_MISC")), Format::File, "an upload");
+        assert_eq!(bitrate(4_800_000, 120), 320);
     }
 }

@@ -40,7 +40,7 @@ last. More sources can be added later without changing the rest of the app.
 | **You need** | Deezer Premium | your own [Navidrome](https://www.navidrome.org) (or Subsonic / OpenSubsonic) server | folders of music files on your computer |
 | **Home** | your recommendations, Flow by mood or genre, daily mixes, mixes inspired by tracks | *Radio* (endless, from the whole library or one genre), recently added / played, most played, favourites, mixes per artist | *Flow* learned from your likes, plays and skips (*Favourites*, *Discover*, *Rediscover* or one genre), recently added, random albums |
 | **Discover** | *Explore* (genres, moods, decades, charts), *New releases*, *Discover* (radar playlists, up-and-coming artists), artist mixes, track mixes from any track | artist mixes | artist mixes |
-| **Library** | Loved tracks, playlists, albums, followed artists, podcasts | starred songs as *Loved tracks*, playlists, the whole library under *Albums* and *Artists* | liked songs as *Loved tracks*, `.m3u` playlists, the whole library under *Albums* and *Artists* |
+| **Library** | Loved tracks, playlists (your own uploaded MP3s too), albums, followed artists, podcasts | starred songs as *Loved tracks*, playlists, the whole library under *Albums* and *Artists* | liked songs as *Loved tracks*, `.m3u` playlists, the whole library under *Albums* and *Artists* |
 | **Playlists** | create, add, remove, rename, delete | create, add, remove, rename, delete | create, add, remove, rename, delete (as `.m3u8` files) |
 | **Likes** | tracks, albums, artists | stars | tracks, albums, artists (kept by dust) |
 | **Search** | tracks, artists, albums, playlists, podcasts; paste a Deezer link | tracks, artists, albums | tracks, artists, albums |

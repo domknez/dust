@@ -10,7 +10,8 @@ pub const CHUNK: usize = 2048;
 const SECRET: &[u8; 16] = b"g4el58wc0zvf9na1";
 const IV: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 
-fn song_key(song_id: u64) -> [u8; 16] {
+/// From the song's id as Deezer writes it (negative for the listener's uploads).
+fn song_key(song_id: i64) -> [u8; 16] {
     let hex: Vec<u8> = Md5::digest(song_id.to_string().as_bytes()).iter().flat_map(|b| format!("{b:02x}").into_bytes()).collect();
     std::array::from_fn(|i| hex[i] ^ hex[i + 16] ^ SECRET[i])
 }
@@ -27,7 +28,7 @@ pub struct StripeReader<R> {
 
 impl<R: Read> StripeReader<R> {
     /// `start_chunk` is the index of the first chunk `inner` yields (for range reads).
-    pub fn new(inner: R, song_id: u64, start_chunk: u64) -> Self {
+    pub fn new(inner: R, song_id: i64, start_chunk: u64) -> Self {
         Self {
             inner,
             cipher: Blowfish::new_from_slice(&song_key(song_id)).expect("16-byte key"),

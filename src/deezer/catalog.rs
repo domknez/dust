@@ -198,14 +198,7 @@ impl Deezer {
     /// Ids of liked tracks, albums and followed artists.
     pub fn likes(&self) -> Result<Likes> {
         let songs = self.call("song.getFavoriteIds", json!({"nb": LIKED_TRACKS, "start": 0}))?;
-        let ids: Vec<TrackId> = songs["data"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|s| parse::number(&s["SNG_ID"]))
-            .filter(|&id| id != 0)
-            .map(TrackId::from)
-            .collect();
+        let ids: Vec<TrackId> = songs["data"].as_array().into_iter().flatten().filter_map(|s| parse::song_id(&s["SNG_ID"])).collect();
         let tracks = capped("liked tracks", ids, LIKED_TRACKS).into_iter().collect();
         let ids = |items: Vec<Item>| items.into_iter().map(|i| i.id).collect();
         Ok(Likes { tracks, albums: ids(self.favorite_albums()?), artists: ids(self.favorite_artists()?) })

@@ -12,7 +12,23 @@ pub use crate::source::json::{decimal, number, text};
 /// One of Deezer's ids (written out by [`TrackId`] and [`PlaylistId`]) as the API
 /// takes it: the number it is.
 pub fn id_value(id: &str) -> Value {
-    id.parse::<u64>().map_or_else(|_| Value::from(id), Value::from)
+    id.parse::<i64>().map_or_else(|_| Value::from(id), Value::from)
+}
+
+/// A song's id (`SNG_ID`, a number or numeric text), None when absent or 0. The
+/// listener's own uploads have negative ones.
+pub fn song_id(v: &Value) -> Option<TrackId> {
+    let id = match v {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    };
+    id.filter(|id| *id != 0).map(|id| TrackId::new(id.to_string()))
+}
+
+/// A song the listener uploaded themselves (an MP3 of their own), not Deezer's.
+pub fn is_upload(id: &TrackId) -> bool {
+    id.as_str().starts_with('-')
 }
 
 /// A picture from its family (`cover`, `playlist`, ...) and md5 fields, if both
@@ -22,10 +38,11 @@ pub fn picture(family: &Value, md5: &Value) -> Option<Art> {
 }
 
 pub fn track(v: &Value) -> Option<Track> {
-    let id = number(&v["SNG_ID"]);
+    let id = song_id(&v["SNG_ID"])?;
     let token = text(&v["TRACK_TOKEN"]);
-    if id == 0 || token.is_empty() {
-        return None; // user uploads (negative ids) or unavailable tracks
+    // No token: not playable here. An upload may still get one when it plays.
+    if token.is_empty() && !is_upload(&id) {
+        return None;
     }
     // Every credited name is shown; only those with an id become links.
     let artist = match v["ARTISTS"].as_array() {
@@ -45,7 +62,7 @@ pub fn track(v: &Value) -> Option<Track> {
     let blocked = rights["STREAM_SUB_AVAILABLE"].as_bool() == Some(false) && fallback.is_none();
     let available_from = if blocked { text(&rights["STREAM_SUB"]) } else { String::new() };
     Some(Track {
-        id: TrackId::from(id),
+        id,
         title,
         artist,
         artists,
@@ -120,13 +137,13 @@ pub fn artists(v: &Value) -> Vec<ArtistRef> {
 pub fn bans(songs: &Value, banned_artists: &Value) -> Vec<BanEntry> {
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let songs = list(songs).into_iter().filter_map(|v| {
-        let id = number(&v["SNG_ID"]);
+        let id = song_id(&v["SNG_ID"]);
         let title = match text(&v["VERSION"]) {
             version if version.is_empty() => text(&v["SNG_TITLE"]),
             version => format!("{} {version}", text(&v["SNG_TITLE"])),
         };
         let artist = artists(&v).into_iter().map(|a| a.name).collect::<Vec<_>>().join(", ");
-        (id > 0).then(|| BanEntry { what: Ban::Track(TrackId::from(id)), title, subtitle: artist })
+        id.map(|id| BanEntry { what: Ban::Track(id), title, subtitle: artist })
     });
     let artists = list(banned_artists).into_iter().filter_map(|v| {
         let id = text(&v["ART_ID"]);
@@ -663,7 +680,17 @@ mod tests {
         .unwrap();
         assert_eq!((t.title.as_str(), t.artist.as_str(), t.duration), ("Song (Live)", "A, B", 180));
         assert_eq!(t.origin, Origin::Deezer(DeezerSong { token: "tok".into(), fallback: Some((8, "tok2".into())) }));
-        assert!(track(&json!({"SNG_ID": "-5", "TRACK_TOKEN": "x"})).is_none());
+        assert!(track(&json!({"SNG_ID": "9", "TRACK_TOKEN": ""})).is_none(), "no token: unavailable");
+    }
+
+    #[test]
+    fn the_listeners_own_uploads_are_kept() {
+        let t = track(&json!({"SNG_ID": "-1234567", "TRACK_TOKEN": "x", "SNG_TITLE": "Demo", "ART_NAME": "Me", "ALB_ID": "0"})).unwrap();
+        assert_eq!((t.id.as_str(), t.title.as_str(), t.artist.as_str()), ("-1234567", "Demo", "Me"));
+        assert!(is_upload(&t.id) && t.album_id.is_empty());
+        assert!(track(&json!({"SNG_ID": -42})).is_some_and(|t| t.id.as_str() == "-42"), "a token comes when it plays");
+        assert_eq!(song_id(&json!("0")), None);
+        assert_eq!(id_value("-42"), json!(-42));
     }
 
     #[test]

@@ -96,9 +96,11 @@ impl Track {
     }
 
     /// The track's public web page, where it has one (Deezer songs; a server's
-    /// songs only exist inside it, an episode belongs to its show).
+    /// songs only exist inside it, an episode belongs to its show; a listener's own
+    /// upload, its negative id, has none).
     pub fn web_link(&self) -> Option<String> {
-        matches!(self.origin, Origin::Deezer(_)).then(|| format!("https://www.deezer.com/track/{}", self.id))
+        let public = matches!(self.origin, Origin::Deezer(_)) && !self.id.as_str().starts_with('-');
+        public.then(|| format!("https://www.deezer.com/track/{}", self.id))
     }
 }
 
