@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Radio: keep a song you hear. Each song a station names is looked up in the source in
+  use; found, like it, add it to a playlist or save it to the Crate from the player bar.
+  Not found, save its name to the Crate as a note or search for it
+- The player bar's right-click menu no longer offers liking or adding a radio station
+  itself to a playlist
+
 ## 0.56.0 (2026-12-22)
 
 - Radio: list only stations that stream at least 128, 192, 256 or 320 kbps (*Any

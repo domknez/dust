@@ -54,7 +54,7 @@ fn ban_rows(ui: &mut Ui, count: usize, artist: bool) -> Option<TrackMenu> {
     pick
 }
 
-fn crate_offered(ui: &Ui) -> bool {
+pub fn crate_offered(ui: &Ui) -> bool {
     ui.ctx().data(|d| d.get_temp(crate_key())).unwrap_or(true)
 }
 

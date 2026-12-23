@@ -104,7 +104,12 @@ impl App {
             })
             .response;
         if let Some(track) = &st.track {
-            self.now_playing_menu(&shown, track, acts);
+            match self.radio_song.found(st).cloned() {
+                // The song a station plays, found in the source: its menu.
+                Some(song) => self.now_playing_menu(&shown, &song, acts),
+                None if track.is_radio() => radio_song_menu(&shown, st, acts),
+                None => self.now_playing_menu(&shown, track, acts),
+            }
         }
     }
 
@@ -121,14 +126,19 @@ impl App {
                 |text: &str, style: ty::Text| ui.painter().layout_no_wrap(text.to_string(), style.font(), colors().text).size().x;
             let used = text_width(&track.title, ty::TITLE.strong()).max(text_width(&track.artist, ty::SECONDARY)).min(width);
             let heart = pos2(x + used + 22.0, area.center().y);
-            // Episodes can't be liked.
-            let what = Likeable::Track(track.id.clone());
-            let liked = self.library.likes.likes.contains(&what);
-            if track.is_song() {
-                if widgets::heart_at(ui, heart, "now-playing", liked, 16.0).clicked() {
+            // Episodes and stations can't be liked; the song a station plays can,
+            // once found in the source.
+            let song = if track.is_song() { Some(track.clone()) } else { self.radio_song.found(st).cloned() };
+            if let Some(song) = song {
+                let what = Likeable::Track(song.id.clone());
+                let liked = self.library.likes.likes.contains(&what);
+                let hint = if track.is_radio() { format!("{} – {}, in your library", song.artist, song.title) } else { String::new() };
+                let heart = widgets::heart_at(ui, heart, "now-playing", liked, 16.0);
+                let heart = if hint.is_empty() { heart } else { heart.on_hover_text(hint) };
+                if heart.clicked() {
                     acts.push(Action::ToggleLike(what));
                 }
-                self.add_button(ui, pos2(heart.x + 26.0, heart.y), track, acts);
+                self.add_button(ui, pos2(heart.rect.center().x + 26.0, heart.rect.center().y), &song, acts);
             }
             // Cover and title open the album (an episode's podcast).
             let album = Coll::origin_of(track);
@@ -397,6 +407,29 @@ pub fn speed_label(speed: f32) -> String {
 pub(in crate::ui) fn live_label(ui: &Ui, at: egui::Pos2, align: Align2) {
     ui.painter().text(at, align, "● LIVE", ty::META.font(), colors().accent);
 }
+/// The right-click menu of a station whose song isn't (yet) found in the source:
+/// keep the song's name in the Crate, or look for it.
+fn radio_song_menu(shown: &egui::Response, st: &Status, acts: &mut Actions) {
+    let Some(live) = st.live.as_deref() else { return };
+    let (artist, title) = crate::radio::split_title(live);
+    let song = artist.map_or_else(|| title.to_string(), |artist| format!("{artist} – {title}"));
+    let station = st.queue.get(st.index).filter(|t| t.is_radio()).map(|t| t.title.clone());
+    shown.container_context_menu(|ui| {
+        let p = colors();
+        if widgets::crate_offered(ui)
+            && widgets::menu_row(ui, Some(Icon::Crate), "Save to Crate", Some("As a note, to look for later"), false, p.text).clicked()
+        {
+            let note = station.as_ref().map_or_else(|| song.clone(), |station| format!("{song} (heard on {station})"));
+            acts.push(Action::CrateNote(note));
+            ui.close();
+        }
+        if widgets::menu_row(ui, Some(Icon::Search), "Search for this song", None, false, p.text).clicked() {
+            acts.push(Action::SearchFor(artist.map_or_else(|| title.to_string(), |artist| format!("{artist} {title}"))));
+            ui.close();
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

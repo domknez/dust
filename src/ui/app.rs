@@ -153,6 +153,8 @@ pub struct App {
     pub(super) episodes: super::episodes::Episodes,
     /// The Radio page: favourite stations and the directory's lists.
     pub(super) radio: super::radio::RadioState,
+    /// The song the station playing names, as the source's track.
+    pub(super) radio_song: super::radio_song::RadioSong,
     /// Last.fm and ListenBrainz: who's signed in, and the scrobbler.
     pub(super) scrobbling: super::scrobbling::Scrobbling,
     /// A playlist being imported from a file.
@@ -296,6 +298,7 @@ impl App {
             releases: Default::default(),
             episodes,
             radio,
+            radio_song: Default::default(),
             scrobbling: super::scrobbling::Scrobbling::off(),
             importing: Default::default(),
             palette: None,
@@ -885,6 +888,7 @@ impl eframe::App for App {
         self.dropped_files(&ctx);
         // What `logic` saw just before this frame.
         let st = self.status.take().unwrap_or_else(|| self.player.status());
+        self.find_radio_song(&st);
         super::widgets::offer_crate(&ctx, self.prefs.crate_on);
         super::widgets::offer_ban(&ctx, self.features().ban);
         self.shortcuts(&ctx, &st, &mut acts);

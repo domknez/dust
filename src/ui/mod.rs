@@ -48,6 +48,7 @@ mod playlist_edit;
 mod playlist_file;
 mod plays;
 mod radio;
+mod radio_song;
 mod release_watch;
 mod remote;
 mod scrobbling;
