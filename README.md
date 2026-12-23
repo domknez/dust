@@ -218,7 +218,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 
 - **Modern UI ("Graphite"):** clean and crisp, a charcoal dark and a soft grey light theme
   (or follow the system) with one accent of your choosing (lime, mint, sky, violet,
-  rose or amber; the phone remote's page follows it), Space Grotesk text and titles and
+  rose, amber, or taken from the cover playing; the phone remote's page follows it),
+  drawn at 90–130% (⌘+ and ⌘− too, remembered), Space Grotesk text and titles and
   JetBrains Mono for labels, times and counts
 - **Updates itself**: new versions download and verify in the
   background; then *Restart to update* appears in the sidebar (or the update installs
@@ -421,7 +422,7 @@ Click your name at the bottom of the sidebar (or `⌘,`). Settings has a search 
 (it finds a setting by its name or other words for it: "eq", "scrobble", "speaker") and
 a list of sections on the left:
 
-- **General:** appearance (System, Dark or Light), the accent colour and track notifications
+- **General:** appearance (System, Dark or Light), the accent colour, the size of text and controls, and track notifications
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for

@@ -28,6 +28,7 @@ use crate::output::airplay::dacp::{self, Remote};
 use crate::player::saved::QueueFiles;
 use crate::player::{Cmd, Flow, Output, PlayerHandle, Repeat, Status};
 use crate::settings::Prefs;
+use crate::settings::UI_SCALES;
 use crate::source::Shared;
 use eframe::egui::{self, Key, Margin, Ui};
 
@@ -228,6 +229,7 @@ impl App {
         let prefs = Prefs::load();
         style::install_fonts(ctx);
         style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
+        ctx.set_zoom_factor(prefs.ui_scale);
         crate::update::clean_up();
 
         let player = PlayerHandle::spawn(ctx.clone(), prefs.volume);
@@ -777,6 +779,39 @@ impl App {
         }
     }
 
+    /// With the accent from the cover: take it from the cover playing, once it's
+    /// loaded (the one before stays till then); lime for a track without one.
+    fn sync_accent(&self, ctx: &egui::Context, st: &Status) {
+        if self.prefs.accent != style::Accent::Auto {
+            return;
+        }
+        let art = st.track.as_ref().and_then(|t| t.art.as_ref());
+        let tint = match art {
+            None => None,
+            Some(art) => match self.covers.tint(art, metrics::NOW_PLAYING_PX).or_else(|| self.covers.tint(art, metrics::STAGE_PX)) {
+                Some(tint) => Some(tint),
+                None => return,
+            },
+        };
+        if style::palette::set_cover(tint) {
+            style::apply(ctx, style::palette::is_dark(), self.prefs.accent);
+        }
+    }
+
+    /// Keep a size picked with ⌘+ or ⌘− (egui's own keys), within dust's sizes.
+    fn sync_scale(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+        if (zoom - self.prefs.ui_scale).abs() < 0.001 {
+            return;
+        }
+        let (lo, hi) = (UI_SCALES[0], UI_SCALES[UI_SCALES.len() - 1]);
+        let kept = (zoom.clamp(lo, hi) * 10.0).round() / 10.0;
+        if (kept - zoom).abs() > 0.001 {
+            ctx.set_zoom_factor(kept);
+        }
+        self.prefs.update(|p| p.ui_scale = kept);
+    }
+
     /// Follow the chosen appearance (and the OS setting live when on System).
     fn sync_appearance(&self, ctx: &egui::Context) {
         let dark = self.prefs.theme.is_dark(ctx);
@@ -873,6 +908,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         log_repaint_causes(&ctx);
         self.sync_appearance(&ctx);
+        self.sync_scale(&ctx);
         self.covers.begin_frame();
         let mut acts = Actions::default();
         if self.login.choosing {
@@ -890,6 +926,7 @@ impl eframe::App for App {
         self.dropped_files(&ctx);
         // What `logic` saw just before this frame.
         let st = self.status.take().unwrap_or_else(|| self.player.status());
+        self.sync_accent(&ctx, &st);
         super::widgets::offer_crate(&ctx, self.prefs.crate_on);
         super::widgets::offer_ban(&ctx, self.features().ban);
         self.shortcuts(&ctx, &st, &mut acts);

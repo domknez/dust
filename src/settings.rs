@@ -39,6 +39,8 @@ pub struct Prefs {
     pub theme: Appearance,
     /// The colour of what's playing, what's picked and the main buttons.
     pub accent: Accent,
+    /// How big text and controls are (one of [`UI_SCALES`]).
+    pub ui_scale: f32,
     /// Send listen reports (Deezer history, Flow, Last.fm; server scrobbles).
     pub report_listens: bool,
     pub shuffle: bool,
@@ -128,6 +130,7 @@ impl Prefs {
             quality: get("quality").and_then(Quality::from_key).unwrap_or(Quality::Mp3_320),
             theme: get("theme").and_then(Appearance::from_key).unwrap_or(Appearance::System),
             accent: get("accent").and_then(Accent::from_key).unwrap_or(Accent::Lime),
+            ui_scale: get("ui_scale").and_then(|v| v.parse::<f32>().ok()).filter(|v| UI_SCALES.contains(v)).unwrap_or(1.0),
             // Switches that are on unless turned off.
             report_listens: get("report_listens") != Some("false"),
             shuffle: get("shuffle") == Some("true"),
@@ -197,13 +200,14 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 36] {
+    fn values(&self) -> [(&'static str, String); 37] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
             ("quality", self.quality.key().into()),
             ("theme", self.theme.key().into()),
             ("accent", self.accent.key().into()),
+            ("ui_scale", format!("{}", self.ui_scale)),
             ("report_listens", flag(self.report_listens)),
             ("shuffle", flag(self.shuffle)),
             ("repeat", self.repeat.key().into()),
@@ -247,6 +251,8 @@ pub const REMOTE_PORT: u16 = 47_800;
 pub const MAX_CROSSFADE: u8 = 12;
 /// The speeds podcasts can play at.
 pub const PODCAST_SPEEDS: [f32; 6] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+/// How big dust can be drawn: text and controls, 1 as designed.
+pub const UI_SCALES: [f32; 5] = [0.9, 1.0, 1.1, 1.2, 1.3];
 /// The least bitrates (kbps) radio stations can be listed by; 0 for any.
 pub const RADIO_BITRATES: [u16; 5] = [0, 128, 192, 256, 320];
 
@@ -288,7 +294,7 @@ mod tests {
                          notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
-                         sync_folder=/Users/me/Dropbox\ntheme=dark\ntray=true\nvolume=0.250\n";
+                         sync_folder=/Users/me/Dropbox\ntheme=dark\ntray=true\nui_scale=1.2\nvolume=0.250\n";
 
     #[test]
     fn reads_a_saved_file() {
@@ -296,7 +302,7 @@ mod tests {
         assert_eq!(p.source, crate::subsonic::ID);
         assert_eq!(p.quality, Quality::Flac);
         assert_eq!(p.theme, Appearance::Dark);
-        assert_eq!(p.accent, Accent::Sky);
+        assert_eq!((p.accent, p.ui_scale), (Accent::Sky, 1.2));
         assert!(!p.report_listens && p.shuffle && !p.auto_update && !p.sidebar_playlists && !p.release_alerts);
         assert!(!p.crate_on && !p.history_on && !p.lyrics && !p.airplay && !p.genres && p.notify_tracks && p.results_list);
         assert_eq!(p.hidden_pages, ["podcasts", "explore"]);
@@ -326,12 +332,12 @@ mod tests {
     #[test]
     fn missing_or_odd_values_get_defaults() {
         let p = Prefs::parse(
-            "quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nradio_min_bitrate=300\nremote_port=80\nsomething else\n",
+            "quality=ogg\nvolume=7\noutput=\ncrossfade=40\neq=1,2\npodcast_speed=9\nradio_min_bitrate=300\nui_scale=3\nremote_port=80\nsomething else\n",
         );
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
-        assert_eq!(p.accent, Accent::Lime);
+        assert_eq!((p.accent, p.ui_scale), (Accent::Lime, 1.0));
         assert!(p.report_listens && !p.shuffle && p.auto_update == AUTO_UPDATE && p.sidebar_playlists && p.release_alerts);
         assert_eq!(p.repeat, Repeat::Off);
         assert_eq!(p.output, None);

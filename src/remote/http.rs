@@ -29,7 +29,7 @@ const GUEST_PAGE: &str = include_str!("guest.html");
 
 /// A page in the accent dust uses (they're written in lime).
 fn in_accent(page: &str) -> String {
-    let (fill, on_fill) = crate::ui::accent().css();
+    let (fill, on_fill) = crate::ui::accent_css();
     page.replace("--accent: #c6f36b; --on-accent: #1a1f0a;", &format!("--accent: {fill}; --on-accent: {on_fill};"))
 }
 const LOCKED: &str = "<!doctype html><meta name=viewport content=\"width=device-width\"><title>dust</title>\

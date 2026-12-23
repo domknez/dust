@@ -72,7 +72,7 @@ use app::App;
 use eframe::egui;
 use style::metrics;
 /// The theme preference, kept in [`crate::settings::Prefs`].
-pub use style::palette::accent;
+pub use style::palette::accent_css;
 pub use style::{Accent, Appearance};
 
 /// Open the main window and run the app until it closes.

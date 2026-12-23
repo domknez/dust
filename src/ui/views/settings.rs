@@ -6,7 +6,7 @@
 use crate::model::{Ban, BanEntry, Quality};
 use crate::player::dsp::eq::{BANDS, Gains, RANGE};
 use crate::player::{Output, Status};
-use crate::settings::MAX_CROSSFADE;
+use crate::settings::{MAX_CROSSFADE, UI_SCALES};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::notify;
@@ -14,7 +14,7 @@ use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{Accent, Appearance, colors, palette, radius, typography as ty};
 use crate::ui::switches::{Page, Switch};
 use crate::ui::widgets;
-use eframe::egui::{self, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 const WIDTH: f32 = 720.0;
 /// The search box and the list of sections.
@@ -103,6 +103,7 @@ enum Needs {
 /// it goes by.
 const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::General, "Appearance", "theme dark light system mode", Needs::Nothing),
+    (Section::General, "Size", "size scale zoom bigger smaller text font larger", Needs::Nothing),
     (Section::General, "Accent", "accent colour color tint lime mint sky violet rose amber", Needs::Nothing),
     (Section::General, "Notify on track change", "notifications", Needs::Notify),
     (Section::Account, "Log out", "sign out profile switch account", Needs::Nothing),
@@ -314,6 +315,8 @@ impl App {
         self.appearance_picker(ui, acts);
         ui.add_space(14.0);
         self.accent_picker(ui, acts);
+        ui.add_space(14.0);
+        self.scale_picker(ui, acts);
         // Shown while on even where they can't show (any more), so it can go off.
         if notify::available() || self.prefs.notify_tracks {
             ui.add_space(14.0);
@@ -780,7 +783,7 @@ impl App {
                 Appearance::Dark => Icon::Moon,
                 Appearance::Light => Icon::Sun,
             };
-            (icon, a.label())
+            (Some(icon), a.label())
         });
         let current = Appearance::ALL.iter().position(|a| *a == self.prefs.theme).unwrap_or(0);
         if let Some(i) = widgets::segmented(ui, &options, current) {
@@ -803,11 +806,26 @@ impl App {
                     ui.painter().circle_stroke(center, SWATCH / 2.0 - 1.0, Stroke::new(2.0, ring));
                 }
                 ui.painter().circle_filled(center, SWATCH / 2.0 - 5.0, palette::accent_fill(accent));
+                if accent == Accent::Auto {
+                    let ink = Color32::from_black_alpha(170);
+                    ui.painter().text(center, egui::Align2::CENTER_CENTER, "A", ty::META.strong().font(), ink);
+                }
                 if resp.on_hover_text(accent.label()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !picked {
                     acts.push(Action::Accent(accent));
                 }
             }
         });
+    }
+
+    /// How big text and controls are (also ⌘+ and ⌘−, ⌘0 for 100%).
+    fn scale_picker(&self, ui: &mut Ui, acts: &mut Actions) {
+        widgets::caption(ui, "SIZE");
+        let labels = UI_SCALES.map(|s| format!("{}%", (s * 100.0).round()));
+        let options: Vec<(Option<Icon>, &str)> = labels.iter().map(|l| (None, l.as_str())).collect();
+        let current = UI_SCALES.iter().position(|s| *s == self.prefs.ui_scale);
+        if let Some(i) = widgets::segmented(ui, &options, current.unwrap_or(usize::MAX)) {
+            acts.push(Action::UiScale(UI_SCALES[i]));
+        }
     }
 
     fn quality_picker(&self, ui: &mut Ui, acts: &mut Actions) {
