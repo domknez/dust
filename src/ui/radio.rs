@@ -40,8 +40,9 @@ pub struct RadioState {
     pub query: String,
     pub genre: Option<String>,
     pub country: Option<String>,
-    /// What's typed in the country picker to narrow it.
+    /// What's typed in the country and genre pickers to narrow them.
     pub country_filter: String,
+    pub genre_filter: String,
     /// The list shown (not for Favourites), and what it lists.
     pub list: Load<Vec<Track>>,
     pub listed: Option<browser::Search>,
@@ -59,6 +60,7 @@ impl RadioState {
             genre: None,
             country: None,
             country_filter: String::new(),
+            genre_filter: String::new(),
             list: Load::default(),
             listed: None,
             genres: Load::default(),

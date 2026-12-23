@@ -17,7 +17,7 @@ const FALLBACK: &str = "de1.api.radio-browser.info";
 /// Stations in a list.
 const STATIONS: u32 = 100;
 /// Genres offered.
-const TAGS: u32 = 40;
+const TAGS: u32 = 200;
 /// What dust can play: no HLS, no codecs it has no decoder for.
 const CODECS: [&str; 5] = ["MP3", "AAC", "AAC+", "OGG", "VORBIS"];
 

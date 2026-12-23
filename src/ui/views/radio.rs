@@ -14,11 +14,9 @@ use eframe::egui::{self, CornerRadius, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 const ROW: f32 = 58.0;
 const LOGO: f32 = 42.0;
-/// Genre chips shown.
-const CHIPS: usize = 40;
 const BITRATE_MENU_WIDTH: f32 = 140.0;
-const COUNTRY_MENU_WIDTH: f32 = 260.0;
-const COUNTRY_MENU_HEIGHT: f32 = 320.0;
+const PICKER_WIDTH: f32 = 260.0;
+const PICKER_HEIGHT: f32 = 320.0;
 
 impl App {
     pub(in crate::ui) fn radio_page(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
@@ -29,7 +27,7 @@ impl App {
         self.radio_tabs(ui, acts);
         ui.add_space(14.0);
         match self.radio.tab {
-            RadioTab::Genres => self.genre_chips(ui, acts),
+            RadioTab::Genres => self.genre_picker(ui, acts),
             RadioTab::Countries => self.country_picker(ui, acts),
             _ => {}
         }
@@ -106,14 +104,20 @@ impl App {
         });
     }
 
-    fn genre_chips(&self, ui: &mut Ui, acts: &mut Actions) {
+    /// The genre picked, as a button; a click opens the genres with the most
+    /// stations, with a field to narrow them (or to look for one not listed).
+    fn genre_picker(&mut self, ui: &mut Ui, acts: &mut Actions) {
         let Some(genres) = self.radio.genres.ready() else {
             widgets::load_state(ui, self.radio.genres.is_loading(), self.radio.genres.error(), None);
             return;
         };
-        chips(ui, genres.iter().take(CHIPS).map(|g| (g.as_str(), g.as_str())), self.radio.genre.as_deref(), |g| {
-            acts.push(Action::Radio(RadioAction::Genre(g.to_string())));
-        });
+        let names: Vec<String> = genres.iter().map(|g| genre_label(g)).collect();
+        let items: Vec<(&str, &str)> = genres.iter().map(String::as_str).zip(names.iter().map(String::as_str)).collect();
+        let label = self.radio.genre.as_deref().map_or_else(|| "Pick a genre".to_string(), genre_label);
+        let at = Picker { label: &label, hint: "Find a genre", none: "Not listed: Enter looks for it", free: true };
+        if let Some(genre) = list_picker(ui, at, &items, self.radio.genre.as_deref(), &mut self.radio.genre_filter) {
+            acts.push(Action::Radio(RadioAction::Genre(genre)));
+        }
         ui.add_space(14.0);
     }
 
@@ -124,78 +128,100 @@ impl App {
             widgets::load_state(ui, self.radio.countries.is_loading(), self.radio.countries.error(), None);
             return;
         };
-        let picked = self.radio.country.as_deref();
-        let label = picked
-            .and_then(|code| countries.iter().find(|(c, _)| c == code))
-            .map_or("Pick a country", |(_, name)| name.as_str())
-            .to_string();
-        let resp = widgets::pill(ui, &label, Some(Icon::Chevrons), false);
-        if resp.clicked() {
-            self.radio.country_filter.clear();
-        }
         let home = crate::ui::radio::home_country();
-        let shown = countries_shown(countries, home.as_deref(), &self.radio.country_filter);
-        let p = colors();
-        let filter = &mut self.radio.country_filter;
-        egui::Popup::menu(&resp)
-            .width(COUNTRY_MENU_WIDTH)
-            .frame(widgets::popover_frame(ui.ctx()))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(COUNTRY_MENU_WIDTH);
-                let (field, _) = widgets::text_field(ui, filter, "Find a country", false, None);
-                if resp.clicked() {
-                    field.request_focus();
-                }
-                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.add_space(6.0);
-                if shown.is_empty() {
-                    ui.label(egui::RichText::new("No such country").color(p.dim));
-                }
-                let mut chosen = enter.then(|| shown.first().map(|(code, _)| code.to_string())).flatten();
-                egui::ScrollArea::vertical().max_height(COUNTRY_MENU_HEIGHT).show(ui, |ui| {
-                    for (code, name) in &shown {
-                        if widgets::menu_row(ui, None, name, None, picked == Some(*code), p.text).clicked() {
-                            chosen = Some(code.to_string());
-                        }
-                    }
-                });
-                if let Some(code) = chosen {
-                    acts.push(Action::Radio(RadioAction::Country(code)));
-                    ui.close();
-                }
-            });
+        let items = countries_ordered(countries, home.as_deref());
+        let picked = self.radio.country.as_deref();
+        let label = picked.and_then(|code| items.iter().find(|(c, _)| *c == code)).map_or("Pick a country", |(_, name)| name);
+        let at = Picker { label, hint: "Find a country", none: "No such country", free: false };
+        if let Some(code) = list_picker(ui, at, &items, picked, &mut self.radio.country_filter) {
+            acts.push(Action::Radio(RadioAction::Country(code)));
+        }
         ui.add_space(14.0);
     }
 }
 
-/// The countries offered: those whose name has `filter` in it, `home` first, the
-/// rest by name.
-fn countries_shown<'a>(countries: &'a [(String, String)], home: Option<&str>, filter: &str) -> Vec<(&'a str, &'a str)> {
+/// The countries: `home` first, the rest by name.
+fn countries_ordered<'a>(countries: &'a [(String, String)], home: Option<&str>) -> Vec<(&'a str, &'a str)> {
+    let mut items: Vec<(&str, &str)> = countries.iter().map(|(code, name)| (code.as_str(), name.as_str())).collect();
+    items.sort_by_key(|(code, name)| (Some(*code) != home, name.to_lowercase()));
+    items
+}
+
+/// The `items` (id, name) whose name has `filter` in it, in their order.
+fn narrowed<'a>(items: &[(&'a str, &'a str)], filter: &str) -> Vec<(&'a str, &'a str)> {
     let filter = filter.trim().to_lowercase();
-    let mut shown: Vec<(&str, &str)> = countries
-        .iter()
-        .map(|(code, name)| (code.as_str(), name.as_str()))
-        .filter(|(_, name)| filter.is_empty() || name.to_lowercase().contains(&filter))
-        .collect();
-    shown.sort_by_key(|(code, name)| (Some(*code) != home, name.to_lowercase()));
-    shown
+    items.iter().copied().filter(|(_, name)| filter.is_empty() || name.to_lowercase().contains(&filter)).collect()
+}
+
+/// A genre as tagged ("classic rock"), as shown ("Classic Rock").
+fn genre_label(genre: &str) -> String {
+    genre
+        .split(' ')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What a [`list_picker`] says.
+struct Picker<'a> {
+    /// On its button: what's picked.
+    label: &'a str,
+    /// In its field.
+    hint: &'a str,
+    /// When nothing matches what's typed.
+    none: &'a str,
+    /// Enter takes what's typed when nothing matches.
+    free: bool,
+}
+
+/// A button showing what's picked; a click opens `items` (id, name) with a field
+/// to narrow them by name. Returns the id picked (or, if `free`, what's typed).
+fn list_picker(ui: &mut Ui, at: Picker, items: &[(&str, &str)], picked: Option<&str>, filter: &mut String) -> Option<String> {
+    let resp = widgets::pill(ui, at.label, Some(Icon::Chevrons), false);
+    if resp.clicked() {
+        filter.clear();
+    }
+    let shown = narrowed(items, filter);
+    let p = colors();
+    let mut chosen = None;
+    egui::Popup::menu(&resp)
+        .width(PICKER_WIDTH)
+        .frame(widgets::popover_frame(ui.ctx()))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(PICKER_WIDTH);
+            let (field, _) = widgets::text_field(ui, filter, at.hint, false, None);
+            if resp.clicked() {
+                field.request_focus();
+            }
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.add_space(6.0);
+            if shown.is_empty() {
+                ui.label(egui::RichText::new(at.none).color(p.dim));
+            }
+            if enter {
+                let typed = filter.trim().to_lowercase();
+                chosen = shown.first().map(|(id, _)| id.to_string()).or_else(|| (at.free && !typed.is_empty()).then_some(typed));
+            }
+            egui::ScrollArea::vertical().max_height(PICKER_HEIGHT).show(ui, |ui| {
+                for (id, name) in &shown {
+                    if widgets::menu_row(ui, None, name, None, picked == Some(*id), p.text).clicked() {
+                        chosen = Some(id.to_string());
+                    }
+                }
+            });
+            if chosen.is_some() {
+                ui.close();
+            }
+        });
+    chosen
 }
 
 fn bitrate_label(kbps: u16) -> String {
     if kbps == 0 { "Any quality".into() } else { format!("{kbps} kbps+") }
-}
-
-/// Chips (id, label) that wrap; the one picked is lit.
-fn chips<'a>(ui: &mut Ui, chips: impl Iterator<Item = (&'a str, &'a str)>, picked: Option<&str>, mut pick: impl FnMut(&str)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (id, label) in chips {
-            if widgets::pill(ui, label, None, picked == Some(id)).clicked() {
-                pick(id);
-            }
-        }
-    });
 }
 
 /// A station: its logo, name and what it plays (genres · country · codec and
@@ -269,9 +295,16 @@ mod tests {
     fn countries_are_offered_home_first_then_by_name() {
         let countries: Vec<(String, String)> =
             [("US", "United States"), ("HR", "Croatia"), ("DE", "Germany"), ("AT", "Austria")].map(|(c, n)| (c.into(), n.into())).to_vec();
-        let codes = |home, filter| countries_shown(&countries, home, filter).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
-        assert_eq!(codes(Some("HR"), ""), ["HR", "AT", "DE", "US"]);
-        assert_eq!(codes(None, ""), ["AT", "HR", "DE", "US"]);
-        assert_eq!(codes(Some("HR"), " ger"), ["DE"], "narrowed by what's typed, any case");
+        let codes = |items: Vec<(&str, &str)>| items.into_iter().map(|(c, _)| c.to_string()).collect::<Vec<_>>();
+        assert_eq!(codes(countries_ordered(&countries, Some("HR"))), ["HR", "AT", "DE", "US"]);
+        assert_eq!(codes(countries_ordered(&countries, None)), ["AT", "HR", "DE", "US"]);
+        assert_eq!(codes(narrowed(&countries_ordered(&countries, Some("HR")), " ger")), ["DE"], "narrowed by what's typed, any case");
+    }
+
+    #[test]
+    fn genres_are_shown_capitalised() {
+        assert_eq!(genre_label("classic rock"), "Classic Rock");
+        assert_eq!(genre_label("80s"), "80s");
+        assert_eq!(genre_label("drum and bass"), "Drum And Bass");
     }
 }

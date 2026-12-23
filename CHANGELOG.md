@@ -5,6 +5,9 @@
 - Radio: keep a song you hear. Each song a station names is looked up in the source in
   use; found, like it, add it to a playlist or save it to the Crate from the player bar.
   Not found, save its name to the Crate as a note or search for it
+- Radio: *Genres* picks a genre the same way as a country: from a list you can type in
+  to narrow (the 200 genres with the most stations, most first), and Enter looks for a
+  genre that isn't listed
 - The player bar's right-click menu no longer offers liking or adding a radio station
   itself to a playlist
 
