@@ -128,6 +128,7 @@
   <button class="tab on" data-tab="queue">Up next</button>
   <button class="tab" data-tab="speakers">Play on</button>
   <button class="tab" data-tab="flow" id="flow-tab">Flow</button>
+  <button class="tab" data-tab="radio" id="radio-tab" hidden>Radio</button>
 </div>
 <div class="list" id="list"></div>
 
@@ -205,6 +206,9 @@ function drawList() {
     if (!rows.length) list.innerHTML = '<div class="empty">Nothing up next</div>';
   } else if (tab === "speakers") {
     rows = state.speakers.map(name => row(name, "", name === state.speaker, () => send({ do: "speaker", name })));
+  } else if (tab === "radio") {
+    const playing = state.track && state.track.radio ? state.track.id : null;
+    rows = state.stations.map(s => row(s.name, s.about, s.id === playing, () => send({ do: "station", id: s.id })));
   } else {
     rows = [row(state.endless, "", false, () => send({ do: "flow", tuning: "" }))]
       .concat(state.moods.map(m => row(m.title, "", false, () => send({ do: "flow", tuning: m.tuning }))));
@@ -233,8 +237,15 @@ function draw() {
   $("ban").hidden = !(t && state.can.ban && !t.episode);
   if (performance.now() > volumeHeld) $("volume").value = state.volume;
   $("flow-tab").textContent = state.endless || "Flow";
+  // Favourite stations, when there are any (back to the queue when they go).
+  $("radio-tab").hidden = !state.stations.length;
+  if (tab === "radio" && !state.stations.length) {
+    tab = "queue";
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  }
   // Rebuilt only when it changed, so a list being scrolled stays put.
-  const key = JSON.stringify([tab, state.upcoming, state.speakers, state.speaker, state.moods, state.endless]);
+  const playingStation = t && t.radio ? t.id : null;
+  const key = JSON.stringify([tab, state.upcoming, state.speakers, state.speaker, state.moods, state.endless, state.stations, playingStation]);
   if (key !== shownList) {
     shownList = key;
     drawList();

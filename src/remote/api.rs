@@ -49,6 +49,7 @@ pub fn state(status: &Status, view: &View) -> Value {
         .map(|(index, t)| json!({ "index": index, "title": t.title, "artist": t.artist, "guest": t.guest.as_ref().map(|g| &g.name) }))
         .collect();
     let moods: Vec<Value> = view.moods.iter().map(|(title, tuning)| json!({ "title": title, "tuning": tuning })).collect();
+    let stations: Vec<Value> = view.stations.iter().map(|(id, name, about)| json!({ "id": id, "name": name, "about": about })).collect();
     json!({
         "state": state,
         "position": status.position,
@@ -60,6 +61,7 @@ pub fn state(status: &Status, view: &View) -> Value {
         "speakers": view.speakers,
         "endless": view.endless,
         "moods": moods,
+        "stations": stations,
         "can": { "like": view.can_like, "ban": view.can_ban },
         "error": status.error,
     })
@@ -149,6 +151,7 @@ pub fn command(body: &[u8]) -> Option<Command> {
         "ban" => Command::App(Request::Ban { track: id()?, artist: v["artist"].as_bool().unwrap_or(false) }),
         "speaker" => Command::App(Request::Output(v["name"].as_str()?.to_string())),
         "flow" => Command::App(Request::Flow(v["tuning"].as_str().filter(|t| !t.is_empty()).map(str::to_string))),
+        "station" => Command::App(Request::Station(v["id"].as_str().filter(|id| !id.is_empty())?.to_string())),
         _ => return None,
     })
 }
@@ -177,6 +180,8 @@ mod tests {
         assert_eq!(app(r#"{"do":"ban","id":"7","artist":true}"#), Some(Request::Ban { track: TrackId::from(7), artist: true }));
         assert_eq!(app(r#"{"do":"speaker","name":"Office"}"#), Some(Request::Output("Office".into())));
         assert_eq!(app(r#"{"do":"flow","tuning":""}"#), Some(Request::Flow(None)));
+        assert_eq!(app(r#"{"do":"station","id":"radio:u1"}"#), Some(Request::Station("radio:u1".into())));
+        assert!(cmd(r#"{"do":"station","id":""}"#).is_none());
         for bad in [r#"{"do":"like"}"#, r#"{"do":"volume"}"#, r#"{"do":"format"}"#, "[]", "not json"] {
             assert!(cmd(bad).is_none(), "{bad}");
         }
@@ -241,6 +246,8 @@ mod tests {
         assert_eq!(s["upcoming"].as_array().map(Vec::len), Some(UPCOMING));
         assert_eq!(s["upcoming"][0]["index"], 2);
         assert!(state(&Status::default(), &View::default())["track"].is_null());
+        let radio = View { stations: vec![("radio:u1".into(), "Jazz FM".into(), "jazz · GB".into())], ..View::default() };
+        assert_eq!(state(&Status::default(), &radio)["stations"][0]["name"], "Jazz FM");
         let behind = state(&status, &View { track: Some(TrackId::from(1)), liked: true, ..view });
         assert_eq!(behind["track"]["liked"], false, "the app's word on the last track isn't this one's");
     }

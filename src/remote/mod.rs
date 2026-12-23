@@ -1,6 +1,6 @@
 //! The phone remote: a page dust serves on the local network, so a phone's
 //! browser can see what's playing and control it (play, skip, volume, the queue,
-//! the speaker, Flow, like and don't play).
+//! the speaker, Flow, favourite radio stations, like and don't play).
 //!
 //! - [`http`]: the server's requests and replies, and who's let in
 //! - [`api`]: the state the page shows, and the commands it sends
@@ -59,6 +59,9 @@ pub struct View {
     /// title and tuning.
     pub endless: String,
     pub moods: Vec<(String, String)>,
+    /// Favourite radio stations (while the Radio page is on): id, name, and
+    /// what they play.
+    pub stations: Vec<(String, String, String)>,
 }
 
 /// What the page asks of the app (the player's own commands go straight to it).
@@ -72,6 +75,8 @@ pub enum Request {
     Output(String),
     /// Endless play, tuned to this mood or genre (None for plain).
     Flow(Option<String>),
+    /// Play this favourite radio station (by its id).
+    Station(String),
     /// A guest added a song (it's queued already): for a toast.
     GuestAdded { guest: String, title: String },
 }

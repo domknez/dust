@@ -273,6 +273,17 @@ mod tests {
         t.app.commands(&st, &t.app.new_palette().listened).into_iter().map(|c| c.label).collect()
     }
 
+    #[test]
+    fn favourite_stations_play_from_the_palette_while_radio_is_on() {
+        let station = crate::radio::station_track("Jazz FM", "", crate::model::Station { uuid: "u1".into(), ..Default::default() });
+        let mut t = logged_in("");
+        t.app.radio.favourites.set(&station, true).unwrap();
+        assert!(palette(&t, None).iter().any(|l| l == "Play Jazz FM"));
+        let mut t = logged_in("hidden_pages=radio");
+        t.app.radio.favourites.set(&station, true).unwrap();
+        assert!(!palette(&t, None).iter().any(|l| l == "Play Jazz FM"), "not with the Radio page off");
+    }
+
     /// The pages ⌘`key` opens.
     fn shortcut(t: &TestApp, key: Key) -> Vec<View> {
         let mut acts = crate::ui::action::Actions::default();

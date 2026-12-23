@@ -82,7 +82,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   Deezer's. Settings → *Account* → *Not played* lists them, with *Play again* for each
 - **Phone remote:** turn it on in Settings → *Devices* → *Phone remote* and scan the QR code: the
   phone's browser shows what's playing and controls dust on the same network (play,
-  skip, seek, volume, up next, the speaker, Flow and its moods, like and don't play).
+  skip, seek, volume, up next, the speaker, Flow and its moods, your favourite radio
+  stations, like and don't play; on a station, the heart loves the song it plays).
   No app to install; add the page to the home screen. Only phones that scanned the
   code get in (it's kept in a cookie), and *Lock out phones* makes a new code. The
   page is plain HTTP, so use it on a network you trust (at home, not on open Wi-Fi)
@@ -155,7 +156,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 - **Command palette:** `⌘K` (Ctrl+K elsewhere, or *Commands…* in the account menu):
   type to go to a page, a playlist or an artist you listen to, or to do something:
   like, add to a playlist or save the track playing to the Crate, play Flow by mood or
-  genre, shuffle, repeat, a sleep timer. `↑` `↓` and Enter; the last row searches for
+  genre, play a favourite radio station, love the song a station plays, shuffle,
+  repeat, a sleep timer. `↑` `↓` and Enter; the last row searches for
   what you typed
 - **Toasts:** what happened off the page (a track that can't be played, a playlist
   change, a like or follow) shows briefly in the bottom right corner

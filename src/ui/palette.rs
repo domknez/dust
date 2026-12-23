@@ -8,6 +8,7 @@ use crate::player::{Cmd, Repeat, Status};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::{App, SidePanel};
 use crate::ui::crate_store::Thing;
+use crate::ui::radio::RadioAction;
 use crate::ui::shortcuts;
 use crate::ui::state::{Coll, View};
 use crate::ui::style::{colors, radius, typography as ty};
@@ -117,6 +118,14 @@ impl App {
         if let Some(track) = st.track.as_ref().filter(|t| t.is_song()) {
             all.extend(playing_commands(self, track, features.track_mix));
         }
+        // The song a radio station plays, found in the source.
+        if let Some(song) = self.radio_song.found(st).filter(|_| self.prefs.radio_songs) {
+            let liked = self.library.likes.likes.contains(&Likeable::Track(song.id.clone()));
+            let label =
+                if liked { format!("Unlike “{}”", song.title) } else { format!("Love “{}” and save it to the Crate", song.title) };
+            let (song, station) = (song.clone(), crate::ui::radio_song::station(st));
+            all.push(Command::new("Playing", label, move || vec![Action::LoveRadioSong(song.clone(), station.clone())]));
+        }
         // Pages: Home, the ones turned on, the Crate.
         all.push(Command::new("Page", "Home", || vec![Action::Open(View::Home)]).keys(&shortcuts::label(&shortcuts::page(Key::Num1))));
         for page in self.pages_on() {
@@ -192,6 +201,15 @@ impl App {
         for playlist in &self.library.playlists {
             let coll = Coll::from_playlist(playlist);
             all.push(Command::new("Playlist", playlist.title.clone(), move || vec![Action::OpenCollection(coll.clone())]));
+        }
+        // Favourite radio stations, to play at once.
+        if self.page_on(crate::ui::switches::Page::Radio) {
+            for station in self.radio.favourites.stations() {
+                let s = station.clone();
+                all.push(Command::new("Radio", format!("Play {}", station.title), move || {
+                    vec![Action::Radio(RadioAction::Play(s.clone()))]
+                }));
+            }
         }
         for (id, name) in listened {
             let artist = ArtistRef { id: id.clone(), name: name.clone() };

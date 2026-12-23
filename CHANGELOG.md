@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Radio in ⌘K: "Play" and a favourite station's name plays it; the song a station plays
+  (found in the source) can be loved and saved to the Crate from there too
+- Phone remote: a *Radio* tab lists your favourite stations to play with a tap (the one
+  playing is marked), and on a station the heart loves the song it plays, as in dust
+
 - Radio: keep a song you hear. Each song a station names is looked up in the source in
   use, and a heart shows by it in the player bar (dim while looking, faint when not
   found). Found, one click loves it and saves it to the Crate with the station it was

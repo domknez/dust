@@ -97,7 +97,7 @@ impl App {
                 self.toasts.info(ctx, format!("{guest} added {title}"));
                 continue;
             }
-            self.remote_request(request, st);
+            self.remote_request(ctx, request, st);
         }
         if self.remote.as_ref().is_some_and(|s| s.refreshed.is_some_and(|at| at.elapsed() < REFRESH)) {
             return;
@@ -110,15 +110,28 @@ impl App {
         }
     }
 
-    fn remote_request(&mut self, request: Request, st: &Status) {
+    fn remote_request(&mut self, ctx: &egui::Context, request: Request, st: &Status) {
         log_debug!("remote: {request:?}");
         // The phone's track: the one playing, or one queued since it looked.
         let find = |id: &crate::model::TrackId| st.track.iter().chain(st.queue.iter()).find(|t| t.id == *id).cloned();
         match request {
+            // The heart on a station is the song it plays, found in the source.
+            Request::Like(id, on) if st.track.as_ref().is_some_and(|t| t.id == id && t.is_radio()) => {
+                let Some(song) = self.radio_song.found(st).filter(|_| self.prefs.radio_songs).cloned() else { return };
+                if self.is_liked(&Likeable::Track(song.id.clone())) != on {
+                    self.love_radio_song(ctx, song, crate::ui::radio_song::station(st));
+                }
+            }
             Request::Like(id, on) => {
                 let what = Likeable::Track(id);
                 if self.is_liked(&what) != on {
                     self.toggle_like(what);
+                }
+            }
+            Request::Station(id) => {
+                let station = self.radio.favourites.stations().iter().find(|s| s.id.as_str() == id).cloned();
+                if let Some(station) = station.filter(|_| self.page_on(crate::ui::switches::Page::Radio)) {
+                    self.radio_action(ctx, crate::ui::radio::RadioAction::Play(station));
                 }
             }
             Request::Ban { track, artist } => {
@@ -151,6 +164,14 @@ impl App {
         let features = self.features();
         let track = st.track.as_ref();
         let music = track.filter(|t| t.is_song());
+        // On a station, the heart is the song it plays, once found in the source.
+        let radio_song = self.radio_song.found(st).filter(|_| self.prefs.radio_songs);
+        let liked = music.or(radio_song).is_some_and(|t| self.is_liked(&Likeable::Track(t.id.clone())));
+        let stations = if self.page_on(crate::ui::switches::Page::Radio) {
+            self.radio.favourites.stations().iter().map(|s| (s.id.as_str().to_string(), s.title.clone(), s.artist.clone())).collect()
+        } else {
+            Vec::new()
+        };
         let cover = track.and_then(|t| t.art.as_ref()).and_then(|art| self.client.as_ref().map(|c| c.art_url(art, COVER)));
         let mut speakers = vec![Output::Local.name().to_string()];
         if self.prefs.airplay
@@ -170,13 +191,14 @@ impl App {
             .collect();
         View {
             track: track.map(|t| t.id.clone()),
-            liked: music.is_some_and(|t| self.is_liked(&Likeable::Track(t.id.clone()))),
-            can_like: music.is_some(),
+            liked,
+            can_like: music.or(radio_song).is_some(),
             can_ban: features.ban,
             cover,
             speakers,
             endless: if features.flow { "Flow" } else { "Radio" }.to_string(),
             moods,
+            stations,
         }
     }
 }
@@ -231,10 +253,25 @@ mod tests {
         t.app.source_ready(deezer());
         let mut st = queue(&[1, 2, 3], 0);
         st.track = Some(track(1, true));
-        t.app.remote_request(Request::Ban { track: crate::model::TrackId::from(2), artist: false }, &st);
+        t.app.remote_request(&t.ctx.clone(), Request::Ban { track: crate::model::TrackId::from(2), artist: false }, &st);
         assert!(t.app.is_banned(&crate::model::Ban::Track(crate::model::TrackId::from(2))), "queued, found");
-        t.app.remote_request(Request::Ban { track: crate::model::TrackId::from(9), artist: false }, &st);
+        t.app.remote_request(&t.ctx.clone(), Request::Ban { track: crate::model::TrackId::from(9), artist: false }, &st);
         assert!(!t.app.is_banned(&crate::model::Ban::Track(crate::model::TrackId::from(9))), "unknown: nothing");
         assert!(t.sent().iter().any(|c| matches!(c, Cmd::SkipBanned)));
+    }
+
+    #[test]
+    fn a_phone_plays_a_favourite_station_only() {
+        let station = crate::radio::station_track("Jazz FM", "", crate::model::Station { uuid: "u1".into(), ..Default::default() });
+        let mut t = TestApp::new("");
+        t.app.source_ready(deezer());
+        t.sent();
+        let st = Status::default();
+        t.app.remote_request(&t.ctx.clone(), Request::Station("radio:u1".into()), &st);
+        assert!(t.sent().is_empty(), "not a favourite: nothing");
+        t.app.radio.favourites.set(&station, true).unwrap();
+        assert_eq!(t.app.remote_view(&st).stations, [("radio:u1".to_string(), "Jazz FM".to_string(), String::new())]);
+        t.app.remote_request(&t.ctx.clone(), Request::Station("radio:u1".into()), &st);
+        assert!(t.sent().iter().any(|c| matches!(c, Cmd::Play(q, 0) if q[0].id == station.id)));
     }
 }
