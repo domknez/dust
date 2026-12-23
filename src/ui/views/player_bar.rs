@@ -132,7 +132,7 @@ impl App {
             if let Some(song) = song {
                 let what = Likeable::Track(song.id.clone());
                 let liked = self.library.likes.likes.contains(&what);
-                let hint = if track.is_radio() { format!("{} – {}, in your library", song.artist, song.title) } else { String::new() };
+                let hint = if track.is_radio() { format!("{} – {}", song.artist, song.title) } else { String::new() };
                 let heart = widgets::heart_at(ui, heart, "now-playing", liked, 16.0);
                 let heart = if hint.is_empty() { heart } else { heart.on_hover_text(hint) };
                 if heart.clicked() {
