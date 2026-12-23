@@ -236,7 +236,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   drawn at 90–130% (⌘+ and ⌘− too, remembered), Space Grotesk text and titles and
   JetBrains Mono for labels, times and counts
 - **Updates itself**: new versions download and verify in the
-  background; then *Restart to update* appears in the sidebar (or the update installs
+  background; then *Restart to update* appears in the sidebar (a newer one out meanwhile
+  replaces it; or the update installs
   when you quit)
 - **Secure sign-in:** logins are kept in the OS keychain (macOS Keychain, Windows
   Credential Manager, Secret Service), all in one item, so the keychain asks for access

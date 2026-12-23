@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Updates: a newer release that comes out while one is waiting for a restart
+  replaces it, so the restart lands on the latest; checks every 6 hours count the
+  time the computer slept
+
 ## 0.59.0 (2026-12-23)
 
 - Alarm (Settings → *General*, or "Alarm on" in ⌘K): at a time on the days you pick,
