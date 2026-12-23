@@ -6,11 +6,12 @@
   play Flow, a favourite radio station or a playlist, the volume coming up from nothing
   over 1–15 minutes. Not over music already playing; dust has to be open and the
   computer awake (one that slept through it goes off on waking, up to 15 minutes late)
-
 - Radio in ⌘K: "Play" and a favourite station's name plays it; the song a station plays
   (found in the source) can be loved and saved to the Crate from there too
 - Phone remote: a *Radio* tab lists your favourite stations to play with a tap (the one
   playing is marked), and on a station the heart loves the song it plays, as in dust
+
+## 0.58.0 (2026-12-23)
 
 - Radio: keep a song you hear. Each song a station names is looked up in the source in
   use, and a heart shows by it in the player bar (dim while looking, faint when not
