@@ -4,7 +4,7 @@
 use crate::model::{PlaylistId, Quality};
 use crate::player::Repeat;
 use crate::source::{KINDS, SourceId};
-use crate::ui::Appearance;
+use crate::ui::{Accent, Appearance};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +37,8 @@ pub struct Prefs {
     pub source: SourceId,
     pub quality: Quality,
     pub theme: Appearance,
+    /// The colour of what's playing, what's picked and the main buttons.
+    pub accent: Accent,
     /// Send listen reports (Deezer history, Flow, Last.fm; server scrobbles).
     pub report_listens: bool,
     pub shuffle: bool,
@@ -125,6 +127,7 @@ impl Prefs {
             source: get("source").and_then(SourceId::from_key).unwrap_or(KINDS[0]),
             quality: get("quality").and_then(Quality::from_key).unwrap_or(Quality::Mp3_320),
             theme: get("theme").and_then(Appearance::from_key).unwrap_or(Appearance::System),
+            accent: get("accent").and_then(Accent::from_key).unwrap_or(Accent::Lime),
             // Switches that are on unless turned off.
             report_listens: get("report_listens") != Some("false"),
             shuffle: get("shuffle") == Some("true"),
@@ -194,12 +197,13 @@ impl Prefs {
     }
 
     /// Every preference as its key and saved value.
-    fn values(&self) -> [(&'static str, String); 35] {
+    fn values(&self) -> [(&'static str, String); 36] {
         let flag = |on: bool| if on { "true" } else { "false" }.to_string();
         [
             ("source", self.source.key.into()),
             ("quality", self.quality.key().into()),
             ("theme", self.theme.key().into()),
+            ("accent", self.accent.key().into()),
             ("report_listens", flag(self.report_listens)),
             ("shuffle", flag(self.shuffle)),
             ("repeat", self.repeat.key().into()),
@@ -280,7 +284,7 @@ mod tests {
     use super::*;
 
     /// A file as dust writes it.
-    const SAVED: &str = "airplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
+    const SAVED: &str = "accent=sky\nairplay=false\nauto_update=false\ncrate=false\ncrossfade=6\ndevice=Air-3f2a\neq=4,0,-1.5,0,2\neq_on=true\neven_loudness=true\ngenres=false\nglobal_shortcuts=true\nhidden_pages=podcasts,explore\nhistory=false\nlyrics=false\n\
                          notify_tracks=true\noutput=Kitchen\nparty=true\nparty_key=9a1b\npodcast_speed=1.5\nquality=flac\nradio_min_bitrate=320\nrecent_playlists=12,ab-3\nrelease_alerts=false\nremote=true\n\
                          remote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81\nremote_port=47801\nrepeat=all\n\
                          report_listens=false\nresults=list\nshuffle=true\nsidebar_playlists=closed\nsource=navidrome\n\
@@ -292,6 +296,7 @@ mod tests {
         assert_eq!(p.source, crate::subsonic::ID);
         assert_eq!(p.quality, Quality::Flac);
         assert_eq!(p.theme, Appearance::Dark);
+        assert_eq!(p.accent, Accent::Sky);
         assert!(!p.report_listens && p.shuffle && !p.auto_update && !p.sidebar_playlists && !p.release_alerts);
         assert!(!p.crate_on && !p.history_on && !p.lyrics && !p.airplay && !p.genres && p.notify_tracks && p.results_list);
         assert_eq!(p.hidden_pages, ["podcasts", "explore"]);
@@ -326,6 +331,7 @@ mod tests {
         assert_eq!(p.source, crate::deezer::ID);
         assert_eq!(p.quality, Quality::Mp3_320);
         assert_eq!(p.theme, Appearance::System);
+        assert_eq!(p.accent, Accent::Lime);
         assert!(p.report_listens && !p.shuffle && p.auto_update == AUTO_UPDATE && p.sidebar_playlists && p.release_alerts);
         assert_eq!(p.repeat, Repeat::Off);
         assert_eq!(p.output, None);

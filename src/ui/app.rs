@@ -227,7 +227,7 @@ impl App {
         let ctx = &cc.egui_ctx;
         let prefs = Prefs::load();
         style::install_fonts(ctx);
-        style::apply(ctx, prefs.theme.is_dark(ctx));
+        style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
         crate::update::clean_up();
 
         let player = PlayerHandle::spawn(ctx.clone(), prefs.volume);
@@ -603,6 +603,11 @@ impl App {
         self.prefs.update(|p| p.theme = appearance);
     }
 
+    pub(super) fn set_accent(&mut self, ctx: &egui::Context, accent: style::Accent) {
+        self.prefs.update(|p| p.accent = accent);
+        style::apply(ctx, style::palette::is_dark(), accent);
+    }
+
     /// A notification for a track that just started (`st`) while dust is out of
     /// sight. From [`App::tick`], which runs while the window is hidden too.
     fn notify_new_track(&mut self, ctx: &egui::Context, st: &Status) {
@@ -776,7 +781,7 @@ impl App {
     fn sync_appearance(&self, ctx: &egui::Context) {
         let dark = self.prefs.theme.is_dark(ctx);
         if dark != style::palette::is_dark() {
-            style::apply(ctx, dark);
+            style::apply(ctx, dark, self.prefs.accent);
         }
     }
 }

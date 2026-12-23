@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pick the accent colour (Settings → *General* → *Accent*): lime, mint, sky, violet, rose
+  or amber, each tuned for the dark and the light theme; the phone remote's and party
+  guests' pages follow it
+
 ## 0.56.0 (2026-12-22)
 
 - Radio: list only stations that stream at least 128, 192, 256 or 320 kbps (*Any

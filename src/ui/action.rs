@@ -133,6 +133,7 @@ pub enum Action {
     /// How fast podcast episodes play.
     PodcastSpeed(f32),
     Appearance(Appearance),
+    Accent(super::Accent),
     ToggleReportListens,
     /// Notifications of new tracks while dust is in the background.
     ToggleNotifyTracks,
@@ -328,6 +329,7 @@ impl App {
             Action::EqGains(gains) => self.set_eq(None, Some(gains)),
             Action::PodcastSpeed(speed) => self.set_podcast_speed(speed),
             Action::Appearance(appearance) => self.set_appearance(appearance),
+            Action::Accent(accent) => self.set_accent(ctx, accent),
             Action::ToggleReportListens => self.toggle_report_listens(),
             Action::ToggleNotifyTracks => self.toggle_notify_tracks(ctx),
             Action::Remote(on) => self.set_remote(ctx, on),

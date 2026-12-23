@@ -11,7 +11,7 @@ use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::notify;
 use crate::ui::style::icons::{self, Icon};
-use crate::ui::style::{Appearance, colors, radius, typography as ty};
+use crate::ui::style::{Accent, Appearance, colors, palette, radius, typography as ty};
 use crate::ui::switches::{Page, Switch};
 use crate::ui::widgets;
 use eframe::egui::{self, CornerRadius, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -22,6 +22,8 @@ const NAV_WIDTH: f32 = 184.0;
 const HEIGHT: f32 = 500.0;
 /// The equalizer's curve.
 const CURVE_HEIGHT: f32 = 84.0;
+/// An accent swatch, ring included.
+const SWATCH: f32 = 30.0;
 /// Where a problem is reported.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
@@ -101,6 +103,7 @@ enum Needs {
 /// it goes by.
 const FINDABLE: &[(Section, &str, &str, Needs)] = &[
     (Section::General, "Appearance", "theme dark light system mode", Needs::Nothing),
+    (Section::General, "Accent", "accent colour color tint lime mint sky violet rose amber", Needs::Nothing),
     (Section::General, "Notify on track change", "notifications", Needs::Notify),
     (Section::Account, "Log out", "sign out profile switch account", Needs::Nothing),
     (Section::Account, "Streaming quality", "mp3 flac lossless hifi bitrate", Needs::Quality),
@@ -309,6 +312,8 @@ impl App {
     /// The appearance and notifications.
     fn general_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         self.appearance_picker(ui, acts);
+        ui.add_space(14.0);
+        self.accent_picker(ui, acts);
         // Shown while on even where they can't show (any more), so it can go off.
         if notify::available() || self.prefs.notify_tracks {
             ui.add_space(14.0);
@@ -781,6 +786,28 @@ impl App {
         if let Some(i) = widgets::segmented(ui, &options, current) {
             acts.push(Action::Appearance(Appearance::ALL[i]));
         }
+    }
+
+    /// A swatch per accent; the one in use is ringed.
+    fn accent_picker(&self, ui: &mut Ui, acts: &mut Actions) {
+        widgets::caption(ui, "ACCENT");
+        let p = colors();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            for accent in Accent::ALL {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+                let picked = self.prefs.accent == accent;
+                let center = rect.center();
+                if picked || resp.hovered() {
+                    let ring = if picked { p.text } else { p.border };
+                    ui.painter().circle_stroke(center, SWATCH / 2.0 - 1.0, Stroke::new(2.0, ring));
+                }
+                ui.painter().circle_filled(center, SWATCH / 2.0 - 5.0, palette::accent_fill(accent));
+                if resp.on_hover_text(accent.label()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !picked {
+                    acts.push(Action::Accent(accent));
+                }
+            }
+        });
     }
 
     fn quality_picker(&self, ui: &mut Ui, acts: &mut Actions) {

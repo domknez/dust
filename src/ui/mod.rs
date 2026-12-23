@@ -70,9 +70,10 @@ mod widgets;
 
 use app::App;
 use eframe::egui;
-/// The theme preference, kept in [`crate::settings::Prefs`].
-pub use style::Appearance;
 use style::metrics;
+/// The theme preference, kept in [`crate::settings::Prefs`].
+pub use style::palette::accent;
+pub use style::{Accent, Appearance};
 
 /// Open the main window and run the app until it closes.
 pub fn run() -> eframe::Result {

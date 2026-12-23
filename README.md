@@ -74,7 +74,7 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   finds each track on Deezer or your server, the right version by artist, title and
   length, shows what it couldn't find (to copy), then creates the playlist
 - **Endless play:** Deezer's Flow, local files' Flow and the server's Radio keep going, fetching more as you
-  listen. A lime dot in *up next* marks each track you've never heard
+  listen. An accent dot in *up next* marks each track you've never heard
 - **Don't play this** (Deezer and local files): right-click a track, or the player bar's ⋯ menu, to
   keep the track or its artist out of Flow, mixes and Crate radio (an artist's page
   has a *Don't play* button too). On Deezer it's Deezer's own "Don't recommend", so its apps
@@ -217,7 +217,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 **The app**
 
 - **Modern UI ("Graphite"):** clean and crisp, a charcoal dark and a soft grey light theme
-  (or follow the system) with one lime accent, Space Grotesk text and titles and
+  (or follow the system) with one accent of your choosing (lime, mint, sky, violet,
+  rose or amber; the phone remote's page follows it), Space Grotesk text and titles and
   JetBrains Mono for labels, times and counts
 - **Updates itself**: new versions download and verify in the
   background; then *Restart to update* appears in the sidebar (or the update installs
@@ -420,7 +421,7 @@ Click your name at the bottom of the sidebar (or `⌘,`). Settings has a search 
 (it finds a setting by its name or other words for it: "eq", "scrobble", "speaker") and
 a list of sections on the left:
 
-- **General:** appearance (System, Dark or Light) and track notifications
+- **General:** appearance (System, Dark or Light), the accent colour and track notifications
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for
@@ -560,7 +561,7 @@ dust --debug-decode <playlist id> flac 60  # decrypt and decode 10 s from 0:60, 
 - Click a track to pick it; `⌘`-click (`Ctrl`-click) adds or drops one, `Shift`-click
   picks a range, `⌘A` / `Ctrl+A` picks the whole list and `Esc` lets go. The right-click
   menu then acts on every picked track
-- Home cards: click to open, click the lime play button to play right away
+- Home cards: click to open, click the accent play button to play right away
 - Right-click a track: *Play next*, *Add to queue*, *Start track mix*, *Add to playlist ›* (and *Remove
   from this playlist* on your own); right-click a card, a playlist or an album's name
   in a track list: *Play next* / *Add to queue*; album and playlist pages have *Add to
