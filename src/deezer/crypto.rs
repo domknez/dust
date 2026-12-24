@@ -16,6 +16,24 @@ fn song_key(song_id: i64) -> [u8; 16] {
     std::array::from_fn(|i| hex[i] ^ hex[i + 16] ^ SECRET[i])
 }
 
+/// `plain` as Deezer serves it: every third full chunk encrypted (for tests' CDNs).
+#[cfg(test)]
+pub fn encrypt(plain: &[u8], song_id: i64) -> Vec<u8> {
+    use blowfish::cipher::BlockCipherEncrypt;
+    let cipher: Blowfish = Blowfish::new_from_slice(&song_key(song_id)).expect("16-byte key");
+    let mut out = plain.to_vec();
+    for chunk in out.chunks_mut(CHUNK).step_by(3).filter(|c| c.len() == CHUNK) {
+        let mut prev = IV;
+        for block in chunk.chunks_exact_mut(8) {
+            block.iter_mut().zip(prev).for_each(|(b, p)| *b ^= p);
+            let array: &mut Block<Blowfish> = block.try_into().expect("8 bytes");
+            cipher.encrypt_block(array);
+            prev = block.try_into().expect("8 bytes");
+        }
+    }
+    out
+}
+
 /// Decrypting reader over a stripe-encrypted stream.
 pub struct StripeReader<R> {
     inner: R,
@@ -101,23 +119,18 @@ mod tests {
         assert_eq!(key, "6c6c666b39662c37652575603c643439");
     }
 
+    /// An upload's (negative) id: the key of its id as written, "-1234567".
+    #[test]
+    fn an_uploads_key_is_that_of_its_negative_id() {
+        let key: String = song_key(-1234567).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(key, "6734686b31317c61642c7a65693e6667");
+    }
+
     #[test]
     fn stripe_roundtrip() {
         let id = 3135556;
         let plain: Vec<u8> = (0..CHUNK * 4 + 100).map(|i| (i * 7) as u8).collect();
-        let mut enc = plain.clone();
-        let cipher: Blowfish = Blowfish::new_from_slice(&song_key(id)).unwrap();
-        for (ci, chunk) in enc.chunks_mut(CHUNK).enumerate() {
-            if ci % 3 == 0 && chunk.len() == CHUNK {
-                let mut prev = IV;
-                for block in chunk.chunks_exact_mut(8) {
-                    block.iter_mut().zip(prev).for_each(|(b, p)| *b ^= p);
-                    let array: &mut Block<Blowfish> = block.try_into().unwrap();
-                    cipher.encrypt_block(array);
-                    prev = block.try_into().unwrap();
-                }
-            }
-        }
+        let enc = encrypt(&plain, id);
         assert_ne!(enc, plain);
         let mut out = Vec::new();
         StripeReader::new(&enc[..], id, 0).read_to_end(&mut out).unwrap();
