@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.62.0 (2026-12-26)
+
 - Clearer icons: redrawn with fewer details, so they read at the small sizes they're
   shown at. The heart loses the line through its middle, the arrows of shuffle, repeat
   and refresh look like arrows, and the Crate is a box
