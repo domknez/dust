@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Clearer icons: redrawn with fewer details, so they read at the small sizes they're
+  shown at. The heart loses the line through its middle, the arrows of shuffle, repeat
+  and refresh look like arrows, and the Crate is a box
+
 ## 0.61.0 (2026-12-24)
 
 - Deezer: MP3s you uploaded yourself show up in Loved tracks and playlists, and play

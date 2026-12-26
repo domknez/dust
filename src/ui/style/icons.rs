@@ -1,7 +1,7 @@
 //! Small vector icons painted with egui shapes. Each takes the icon's square rect.
 
-use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
-use std::f32::consts::{FRAC_PI_2, PI};
+use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use std::f32::consts::PI;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
@@ -63,7 +63,7 @@ pub enum Icon {
     /// Back / forward.
     ChevronLeft,
     ChevronRight,
-    /// The Crate: an open box with records in it.
+    /// The Crate: a box with a lid, to keep things for later.
     Crate,
     /// A box with an arrow out of its corner: opens a web page.
     External,
@@ -76,7 +76,7 @@ fn p(r: Rect, x: f32, y: f32) -> Pos2 {
 }
 
 fn arc(center: Pos2, radius: f32, from: f32, to: f32) -> Vec<Pos2> {
-    let n = 16;
+    let n = 32;
     (0..=n).map(|i| from + (to - from) * i as f32 / n as f32).map(|a| center + vec2(a.cos(), a.sin()) * radius).collect()
 }
 
@@ -99,6 +99,41 @@ fn crescent(center: Pos2, big: f32) -> (Vec<Pos2>, Vec<Pos2>) {
     (outer, inner)
 }
 
+/// The outline of a heart, from the notch round the right side to the tip and back
+/// up the left: two round lobes and straight sides that touch them.
+fn heart(r: Rect) -> Vec<Pos2> {
+    let (lobe, apart, height) = (0.215_f32, 0.185_f32, 0.47_f32);
+    // Where the lobes cross, and where the side coming up from the tip touches one.
+    let notch = -PI + (apart / lobe).acos();
+    let side = height.atan2(-apart) - (lobe / height.hypot(apart)).acos();
+    let right = arc(pos2(apart, 0.0), lobe, notch, side);
+    let left = right.iter().rev().map(|q| pos2(-q.x, q.y));
+    // The notch is on both sides: only once in the outline.
+    let outline = right.iter().copied().chain([pos2(0.0, height)]).chain(left.take(right.len() - 1));
+    outline.map(|q| p(r, 0.5 + q.x, 0.39 + q.y)).collect()
+}
+
+/// `pts` with their corners rounded off, starting `radius` before each corner. An open
+/// path keeps its two ends.
+fn rounded(pts: &[Pos2], radius: f32, closed: bool) -> Vec<Pos2> {
+    const STEPS: usize = 6;
+    let n = pts.len();
+    let mut out = Vec::with_capacity(n * (STEPS + 1));
+    for (i, &corner) in pts.iter().enumerate() {
+        if !closed && (i == 0 || i == n - 1) {
+            out.push(corner);
+            continue;
+        }
+        let towards = |other: Pos2| {
+            let d = other - corner;
+            d * (radius / d.length()).min(0.45)
+        };
+        let (from, to) = (towards(pts[(i + n - 1) % n]), towards(pts[(i + 1) % n]));
+        out.extend((0..=STEPS).map(|k| k as f32 / STEPS as f32).map(|t| corner + from * (1.0 - t).powi(2) + to * t.powi(2)));
+    }
+    out
+}
+
 /// Fill the area between two edges with matching point counts (concave shapes
 /// egui can't fill as a polygon).
 fn fill_between(painter: &Painter, a: &[Pos2], b: &[Pos2], color: Color32) {
@@ -115,279 +150,242 @@ fn fill_between(painter: &Painter, a: &[Pos2], b: &[Pos2], color: Color32) {
     painter.add(Shape::mesh(mesh));
 }
 
+/// Icons are mostly seen at 11 to 18 points, so each is a few strokes of one weight,
+/// with round ends and room between them.
 pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
     let w = r.width();
     let stroke = Stroke::new((w * 0.09).max(1.4), color);
-    let line = |a: Pos2, b: Pos2| painter.line_segment([a, b], stroke);
-    let poly = |pts: Vec<Pos2>| painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+    let dot = |x: f32, y: f32, radius: f32| {
+        painter.circle_filled(p(r, x, y), w * radius, color);
+    };
+    let ring = |x: f32, y: f32, radius: f32| {
+        painter.circle_stroke(p(r, x, y), w * radius, stroke);
+    };
+    // An open line with round ends: a little under half its width, as egui's small discs
+    // come out wider than its lines.
+    let open = |pts: Vec<Pos2>| {
+        for end in [pts[0], pts[pts.len() - 1]] {
+            painter.circle_filled(end, stroke.width * 0.42, color);
+        }
+        painter.add(Shape::line(pts, stroke));
+    };
+    let at = |pts: &[(f32, f32)]| pts.iter().map(|&(x, y)| p(r, x, y)).collect::<Vec<_>>();
+    // Through these points, with a slight round at each corner; `bend` a wider one.
+    let line = |pts: &[(f32, f32)]| open(rounded(&at(pts), w * 0.03, false));
+    let bend = |pts: &[(f32, f32)], radius: f32| open(rounded(&at(pts), w * radius, false));
+    let outline = |pts: &[(f32, f32)], radius: f32| {
+        painter.add(Shape::closed_line(rounded(&at(pts), w * radius, true), stroke));
+    };
+    let frame = |x0: f32, y0: f32, x1: f32, y1: f32| outline(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.12);
+    // Filled, convex.
+    let solid = |pts: &[(f32, f32)]| {
+        painter.add(Shape::convex_polygon(rounded(&at(pts), w * 0.06, true), color, Stroke::NONE));
+    };
+    let block = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        painter.rect_filled(Rect::from_min_max(p(r, x0, y0), p(r, x1, y1)), w * 0.05, color);
+    };
     match icon {
-        Icon::Play => {
-            poly(vec![p(r, 0.26, 0.14), p(r, 0.86, 0.5), p(r, 0.26, 0.86)]);
-        }
+        Icon::Play => solid(&[(0.24, 0.1), (0.88, 0.5), (0.24, 0.9)]),
         Icon::Pause => {
-            painter.rect_filled(Rect::from_min_max(p(r, 0.22, 0.16), p(r, 0.42, 0.84)), 1.5, color);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.58, 0.16), p(r, 0.78, 0.84)), 1.5, color);
+            block(0.2, 0.15, 0.41, 0.85);
+            block(0.59, 0.15, 0.8, 0.85);
         }
-        Icon::Prev | Icon::Next => {
-            let flip = |x: f32| if icon == Icon::Next { 1.0 - x } else { x };
-            painter.rect_filled(Rect::from_two_pos(p(r, flip(0.18), 0.2), p(r, flip(0.28), 0.8)), 1.0, color);
-            poly(if icon == Icon::Next {
-                vec![p(r, flip(0.86), 0.2), p(r, flip(0.3), 0.5), p(r, flip(0.86), 0.8)]
-            } else {
-                vec![p(r, 0.3, 0.5), p(r, 0.86, 0.2), p(r, 0.86, 0.8)]
-            });
+        Icon::Prev => {
+            block(0.14, 0.18, 0.25, 0.82);
+            solid(&[(0.3, 0.5), (0.88, 0.15), (0.88, 0.85)]);
+        }
+        Icon::Next => {
+            block(0.75, 0.18, 0.86, 0.82);
+            solid(&[(0.12, 0.15), (0.7, 0.5), (0.12, 0.85)]);
         }
         Icon::Shuffle => {
-            line(p(r, 0.12, 0.3), p(r, 0.35, 0.3));
-            line(p(r, 0.35, 0.3), p(r, 0.62, 0.7));
-            line(p(r, 0.62, 0.7), p(r, 0.86, 0.7));
-            line(p(r, 0.12, 0.7), p(r, 0.35, 0.7));
-            line(p(r, 0.35, 0.7), p(r, 0.62, 0.3));
-            line(p(r, 0.62, 0.3), p(r, 0.86, 0.3));
-            for y in [0.3, 0.7] {
-                line(p(r, 0.76, y - 0.1), p(r, 0.88, y));
-                line(p(r, 0.76, y + 0.1), p(r, 0.88, y));
-            }
+            // One path passes over the other, which breaks off at the crossing.
+            bend(&[(0.08, 0.74), (0.27, 0.74), (0.61, 0.26), (0.9, 0.26)], 0.14);
+            bend(&[(0.08, 0.26), (0.27, 0.26), (0.36, 0.38)], 0.1);
+            bend(&[(0.52, 0.62), (0.61, 0.74), (0.9, 0.74)], 0.1);
+            line(&[(0.77, 0.12), (0.91, 0.26), (0.77, 0.4)]);
+            line(&[(0.77, 0.6), (0.91, 0.74), (0.77, 0.88)]);
         }
         Icon::Repeat | Icon::RepeatOne => {
-            painter.add(Shape::line(vec![p(r, 0.14, 0.6), p(r, 0.14, 0.32), p(r, 0.84, 0.32)], stroke));
-            line(p(r, 0.74, 0.22), p(r, 0.85, 0.32));
-            line(p(r, 0.74, 0.42), p(r, 0.85, 0.32));
-            painter.add(Shape::line(vec![p(r, 0.86, 0.4), p(r, 0.86, 0.68), p(r, 0.16, 0.68)], stroke));
-            line(p(r, 0.26, 0.58), p(r, 0.15, 0.68));
-            line(p(r, 0.26, 0.78), p(r, 0.15, 0.68));
+            bend(&[(0.12, 0.47), (0.12, 0.25), (0.88, 0.25)], 0.18);
+            line(&[(0.73, 0.1), (0.88, 0.25), (0.73, 0.4)]);
+            bend(&[(0.88, 0.53), (0.88, 0.75), (0.12, 0.75)], 0.18);
+            line(&[(0.27, 0.6), (0.12, 0.75), (0.27, 0.9)]);
             if icon == Icon::RepeatOne {
-                let font = eframe::egui::FontId::proportional(w * 0.34);
-                painter.text(p(r, 0.5, 0.5), eframe::egui::Align2::CENTER_CENTER, "1", font, color);
+                line(&[(0.45, 0.43), (0.52, 0.39), (0.52, 0.61)]);
             }
         }
         Icon::Volume | Icon::Mute => {
-            poly(vec![p(r, 0.12, 0.38), p(r, 0.28, 0.38), p(r, 0.5, 0.18), p(r, 0.5, 0.82), p(r, 0.28, 0.62), p(r, 0.12, 0.62)]);
+            block(0.08, 0.36, 0.32, 0.64);
+            solid(&[(0.22, 0.4), (0.5, 0.14), (0.5, 0.86), (0.22, 0.6)]);
             if icon == Icon::Mute {
-                line(p(r, 0.62, 0.36), p(r, 0.88, 0.64));
-                line(p(r, 0.88, 0.36), p(r, 0.62, 0.64));
+                line(&[(0.66, 0.38), (0.9, 0.62)]);
+                line(&[(0.9, 0.38), (0.66, 0.62)]);
             } else {
-                let c = p(r, 0.5, 0.5);
-                painter.add(Shape::line(arc(c, w * 0.18, -0.9, 0.9), stroke));
-                painter.add(Shape::line(arc(c, w * 0.34, -0.9, 0.9), stroke));
+                let c = p(r, 0.46, 0.5);
+                open(arc(c, w * 0.23, -0.7, 0.7));
+                open(arc(c, w * 0.43, -0.8, 0.8));
             }
         }
         Icon::AirPlay => {
-            let s = Stroke::new(stroke.width, color);
-            painter.add(Shape::line(
-                vec![p(r, 0.3, 0.68), p(r, 0.12, 0.68), p(r, 0.12, 0.16), p(r, 0.88, 0.16), p(r, 0.88, 0.68), p(r, 0.7, 0.68)],
-                s,
-            ));
-            poly(vec![p(r, 0.5, 0.56), p(r, 0.76, 0.88), p(r, 0.24, 0.88)]);
+            bend(&[(0.2, 0.7), (0.1, 0.7), (0.1, 0.16), (0.9, 0.16), (0.9, 0.7), (0.8, 0.7)], 0.09);
+            solid(&[(0.5, 0.52), (0.77, 0.9), (0.23, 0.9)]);
         }
         Icon::Computer => {
-            painter.rect_stroke(Rect::from_min_max(p(r, 0.18, 0.2), p(r, 0.82, 0.66)), 2.0, stroke, eframe::egui::StrokeKind::Middle);
-            line(p(r, 0.06, 0.8), p(r, 0.94, 0.8));
+            frame(0.17, 0.18, 0.83, 0.64);
+            line(&[(0.08, 0.82), (0.92, 0.82)]);
         }
         Icon::Search => {
-            painter.circle_stroke(p(r, 0.43, 0.43), w * 0.26, stroke);
-            line(p(r, 0.62, 0.62), p(r, 0.86, 0.86));
+            ring(0.43, 0.43, 0.29);
+            line(&[(0.65, 0.65), (0.87, 0.87)]);
         }
-        Icon::Heart => {
-            let rr = w * 0.2;
-            painter.circle_filled(p(r, 0.33, 0.38), rr, color);
-            painter.circle_filled(p(r, 0.67, 0.38), rr, color);
-            poly(vec![p(r, 0.15, 0.46), p(r, 0.85, 0.46), p(r, 0.5, 0.86)]);
-        }
-        Icon::HeartOutline => {
-            // The classic heart curve, scaled into the icon square.
-            let pts: Vec<Pos2> = (0..48)
-                .map(|i| {
-                    let t = i as f32 / 48.0 * 2.0 * PI;
-                    let x = 16.0 * t.sin().powi(3);
-                    let y = 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
-                    p(r, 0.5 + x / 36.0, 0.47 - y / 36.0)
-                })
-                .collect();
-            painter.add(Shape::closed_line(pts, Stroke::new((w * 0.08).max(1.3), color)));
+        Icon::Heart | Icon::HeartOutline => {
+            let edge = heart(r);
+            if icon == Icon::Heart {
+                // From the edge in to the middle line, which starts at the notch.
+                let around: Vec<Pos2> = edge.iter().chain(&edge[..1]).copied().collect();
+                let middle: Vec<Pos2> = around.iter().map(|q| pos2(edge[0].x, q.y.max(edge[0].y))).collect();
+                fill_between(painter, &around, &middle, color);
+            }
+            painter.add(Shape::closed_line(edge, stroke));
         }
         Icon::Refresh => {
-            let c = p(r, 0.5, 0.5);
-            painter.add(Shape::line(arc(c, w * 0.32, -FRAC_PI_2 + 0.5, PI * 1.5 - 0.2), stroke));
-            let tip = c + vec2((-FRAC_PI_2 + 0.5_f32).cos(), (-FRAC_PI_2 + 0.5_f32).sin()) * w * 0.32;
-            poly(vec![tip + vec2(-w * 0.16, -w * 0.08), tip + vec2(w * 0.1, -w * 0.1), tip + vec2(-w * 0.02, w * 0.14)]);
+            let mut turn = arc(p(r, 0.5, 0.5), w * 0.36, 0.2, PI * 1.75);
+            turn.push(p(r, 0.88, 0.36));
+            open(turn);
+            line(&[(0.88, 0.12), (0.88, 0.36), (0.64, 0.36)]);
         }
         Icon::Sun => {
-            let c = p(r, 0.5, 0.5);
-            painter.circle_filled(c, w * 0.17, color);
+            dot(0.5, 0.5, 0.18);
             for k in 0..8 {
-                let a = k as f32 * PI / 4.0;
-                let d = vec2(a.cos(), a.sin());
-                line(c + d * w * 0.3, c + d * w * 0.42);
+                let (y, x) = (k as f32 * PI / 4.0).sin_cos();
+                line(&[(0.5 + x * 0.33, 0.5 + y * 0.33), (0.5 + x * 0.42, 0.5 + y * 0.42)]);
             }
         }
         Icon::Moon => {
             let (outer, inner) = crescent(p(r, 0.5, 0.5), w * 0.38);
             fill_between(painter, &outer, &inner, color);
+            // The fill alone has jagged edges.
+            for edge in [outer, inner] {
+                painter.add(Shape::line(edge, Stroke::new(w * 0.05, color)));
+            }
         }
-        Icon::Check => {
-            painter.add(Shape::line(vec![p(r, 0.18, 0.52), p(r, 0.4, 0.74), p(r, 0.84, 0.28)], stroke));
-        }
+        Icon::Check => line(&[(0.16, 0.52), (0.4, 0.76), (0.84, 0.28)]),
         Icon::LogOut => {
-            let s = Stroke::new(stroke.width, color);
-            painter.add(Shape::line(vec![p(r, 0.5, 0.14), p(r, 0.16, 0.14), p(r, 0.16, 0.86), p(r, 0.5, 0.86)], s));
-            line(p(r, 0.4, 0.5), p(r, 0.88, 0.5));
-            line(p(r, 0.72, 0.34), p(r, 0.88, 0.5));
-            line(p(r, 0.72, 0.66), p(r, 0.88, 0.5));
+            bend(&[(0.42, 0.14), (0.14, 0.14), (0.14, 0.86), (0.42, 0.86)], 0.12);
+            line(&[(0.4, 0.5), (0.88, 0.5)]);
+            line(&[(0.7, 0.32), (0.88, 0.5), (0.7, 0.68)]);
         }
         Icon::Queue => {
-            for y in [0.24, 0.44, 0.64] {
-                line(p(r, 0.12, y), p(r, 0.62, y));
-            }
-            line(p(r, 0.12, 0.84), p(r, 0.46, 0.84));
-            poly(vec![p(r, 0.66, 0.6), p(r, 0.92, 0.76), p(r, 0.66, 0.92)]);
+            line(&[(0.1, 0.2), (0.9, 0.2)]);
+            line(&[(0.1, 0.5), (0.48, 0.5)]);
+            line(&[(0.1, 0.8), (0.48, 0.8)]);
+            solid(&[(0.63, 0.42), (0.96, 0.65), (0.63, 0.88)]);
         }
         Icon::Settings => {
             let c = r.center();
-            let s = Stroke::new(stroke.width, color);
-            painter.circle_stroke(c, w * 0.26, s);
-            painter.circle_stroke(c, w * 0.09, s);
-            for i in 0..8 {
-                let a = i as f32 * PI / 4.0;
-                let d = vec2(a.cos(), a.sin());
-                line(c + d * w * 0.3, c + d * w * 0.42);
+            let thick = Stroke::new(w * 0.14, color);
+            painter.circle_stroke(c, w * 0.23, thick);
+            for k in 0..8 {
+                let d = Vec2::angled(k as f32 * PI / 4.0) * w;
+                painter.line_segment([c + d * 0.27, c + d * 0.44], thick);
             }
         }
         Icon::Speaker => {
-            let s = Stroke::new(stroke.width * 0.85, color);
-            painter.rect_stroke(Rect::from_min_max(p(r, 0.24, 0.1), p(r, 0.76, 0.9)), w * 0.1, s, eframe::egui::StrokeKind::Middle);
-            painter.circle_stroke(p(r, 0.5, 0.6), w * 0.14, s);
-            painter.circle_filled(p(r, 0.5, 0.28), w * 0.05, color);
+            frame(0.2, 0.08, 0.8, 0.92);
+            dot(0.5, 0.63, 0.15);
+            dot(0.5, 0.3, 0.065);
         }
         Icon::Streaming => {
-            for (x, top) in [(0.14, 0.62), (0.32, 0.4), (0.5, 0.18), (0.68, 0.46), (0.86, 0.3)] {
-                painter.rect_filled(Rect::from_min_max(p(r, x - 0.06, top), p(r, x + 0.06, 0.86)), 1.0, color);
+            for (x, top) in [(0.08, 0.54), (0.315, 0.14), (0.55, 0.38), (0.785, 0.26)] {
+                block(x, top, x + 0.135, 0.86);
             }
         }
         Icon::Server => {
-            let s = Stroke::new(stroke.width * 0.85, color);
-            for (top, bottom) in [(0.14, 0.46), (0.54, 0.86)] {
-                let bay = Rect::from_min_max(p(r, 0.12, top), p(r, 0.88, bottom));
-                painter.rect_stroke(bay, w * 0.08, s, eframe::egui::StrokeKind::Middle);
-                painter.circle_filled(p(r, 0.26, (top + bottom) / 2.0), w * 0.05, color);
-                line(p(r, 0.46, (top + bottom) / 2.0), p(r, 0.74, (top + bottom) / 2.0));
+            for top in [0.12, 0.57] {
+                frame(0.1, top, 0.9, top + 0.31);
+                dot(0.28, top + 0.155, 0.06);
             }
         }
-        Icon::Folder => {
-            // A folder with its tab at the upper left.
-            let outline =
-                vec![p(r, 0.1, 0.24), p(r, 0.4, 0.24), p(r, 0.5, 0.34), p(r, 0.9, 0.34), p(r, 0.9, 0.82), p(r, 0.1, 0.82), p(r, 0.1, 0.24)];
-            painter.add(Shape::line(outline, Stroke::new(stroke.width, color)));
-            line(p(r, 0.1, 0.44), p(r, 0.9, 0.44));
-        }
+        Icon::Folder => outline(&[(0.1, 0.19), (0.39, 0.19), (0.49, 0.32), (0.9, 0.32), (0.9, 0.82), (0.1, 0.82)], 0.08),
         Icon::Globe => {
-            let c = p(r, 0.5, 0.5);
-            painter.circle_stroke(c, w * 0.36, stroke);
-            line(p(r, 0.14, 0.5), p(r, 0.86, 0.5));
+            ring(0.5, 0.5, 0.4);
+            line(&[(0.1, 0.5), (0.9, 0.5)]);
             // A meridian: a narrow ellipse through the poles.
-            let meridian: Vec<_> = (0..=24)
-                .map(|i| {
-                    let t = std::f32::consts::TAU * i as f32 / 24.0;
-                    c + vec2(t.cos() * w * 0.15, t.sin() * w * 0.36)
-                })
-                .collect();
-            painter.add(Shape::line(meridian, Stroke::new(stroke.width, color)));
+            let meridian = arc(Pos2::ZERO, 1.0, 0.0, 2.0 * PI);
+            painter
+                .add(Shape::closed_line(meridian[1..].iter().map(|q| p(r, 0.5 + q.x * 0.17, 0.5 + q.y * 0.4)).collect::<Vec<_>>(), stroke));
         }
         Icon::Code => {
-            line(p(r, 0.34, 0.28), p(r, 0.12, 0.5));
-            line(p(r, 0.12, 0.5), p(r, 0.34, 0.72));
-            line(p(r, 0.66, 0.28), p(r, 0.88, 0.5));
-            line(p(r, 0.88, 0.5), p(r, 0.66, 0.72));
-            line(p(r, 0.56, 0.2), p(r, 0.44, 0.8));
+            line(&[(0.3, 0.26), (0.08, 0.5), (0.3, 0.74)]);
+            line(&[(0.7, 0.26), (0.92, 0.5), (0.7, 0.74)]);
+            line(&[(0.57, 0.18), (0.43, 0.82)]);
         }
         Icon::Document => {
-            let outline = vec![p(r, 0.24, 0.1), p(r, 0.6, 0.1), p(r, 0.78, 0.28), p(r, 0.78, 0.9), p(r, 0.24, 0.9), p(r, 0.24, 0.1)];
-            painter.add(Shape::line(outline, Stroke::new(stroke.width, color)));
-            for y in [0.46, 0.6, 0.74] {
-                line(p(r, 0.36, y), p(r, 0.66, y));
-            }
+            outline(&[(0.18, 0.08), (0.58, 0.08), (0.82, 0.32), (0.82, 0.92), (0.18, 0.92)], 0.08);
+            line(&[(0.36, 0.5), (0.64, 0.5)]);
+            line(&[(0.36, 0.7), (0.64, 0.7)]);
         }
         Icon::Timer => {
-            let c = p(r, 0.5, 0.56);
-            painter.circle_stroke(c, w * 0.34, stroke);
-            line(p(r, 0.42, 0.08), p(r, 0.58, 0.08));
-            line(p(r, 0.5, 0.08), p(r, 0.5, 0.2));
-            line(c, c + vec2(0.0, -w * 0.2));
-            line(c, c + vec2(w * 0.14, w * 0.06));
+            ring(0.5, 0.57, 0.35);
+            line(&[(0.4, 0.06), (0.6, 0.06)]);
+            line(&[(0.5, 0.57), (0.63, 0.44)]);
         }
         Icon::Lyrics => {
-            let s = Stroke::new(stroke.width, color);
-            let (l, t, rt, b) = (0.12, 0.16, 0.88, 0.7);
-            // Bubble with a tail at the lower left.
-            painter.add(Shape::line(
-                vec![p(r, 0.36, b), p(r, rt, b), p(r, rt, t), p(r, l, t), p(r, l, b), p(r, 0.2, b), p(r, 0.2, 0.88), p(r, 0.36, b)],
-                s,
-            ));
-            line(p(r, 0.28, 0.35), p(r, 0.72, 0.35));
-            line(p(r, 0.28, 0.51), p(r, 0.58, 0.51));
+            // A bubble with its tail at the lower left.
+            outline(&[(0.08, 0.12), (0.92, 0.12), (0.92, 0.72), (0.42, 0.72), (0.22, 0.92), (0.22, 0.72), (0.08, 0.72)], 0.08);
+            line(&[(0.28, 0.33), (0.72, 0.33)]);
+            line(&[(0.28, 0.52), (0.55, 0.52)]);
         }
         Icon::MiniPlayer => {
-            let thin = Stroke::new(stroke.width * 0.8, color);
-            painter.rect_stroke(Rect::from_min_max(p(r, 0.1, 0.18), p(r, 0.9, 0.82)), 2.0, thin, eframe::egui::StrokeKind::Middle);
-            painter.rect_filled(Rect::from_min_max(p(r, 0.48, 0.5), p(r, 0.8, 0.72)), 1.0, color);
+            frame(0.08, 0.16, 0.92, 0.84);
+            block(0.48, 0.48, 0.77, 0.69);
         }
         Icon::Expand => {
-            let s = Stroke::new(stroke.width, color);
-            for (x, y, dx, dy) in [(0.16, 0.16, 1.0, 1.0), (0.84, 0.16, -1.0, 1.0), (0.16, 0.84, 1.0, -1.0), (0.84, 0.84, -1.0, -1.0)] {
-                let corner = p(r, x, y);
-                painter.add(Shape::line(vec![corner + vec2(0.0, dy * w * 0.24), corner, corner + vec2(dx * w * 0.24, 0.0)], s));
+            for (x, y) in [(0.14, 0.14), (0.86, 0.14), (0.14, 0.86), (0.86, 0.86)] {
+                let inwards = |v: f32| if v < 0.5 { v + 0.24 } else { v - 0.24 };
+                bend(&[(x, inwards(y)), (x, y), (inwards(x), y)], 0.1);
             }
         }
         Icon::Ban => {
-            painter.circle_stroke(p(r, 0.5, 0.5), w * 0.36, stroke);
-            line(p(r, 0.25, 0.25), p(r, 0.75, 0.75));
+            ring(0.5, 0.5, 0.38);
+            line(&[(0.24, 0.24), (0.76, 0.76)]);
         }
         Icon::Close => {
-            line(p(r, 0.22, 0.22), p(r, 0.78, 0.78));
-            line(p(r, 0.78, 0.22), p(r, 0.22, 0.78));
+            line(&[(0.22, 0.22), (0.78, 0.78)]);
+            line(&[(0.78, 0.22), (0.22, 0.78)]);
         }
         Icon::Plus => {
-            line(p(r, 0.5, 0.2), p(r, 0.5, 0.8));
-            line(p(r, 0.2, 0.5), p(r, 0.8, 0.5));
+            line(&[(0.5, 0.17), (0.5, 0.83)]);
+            line(&[(0.17, 0.5), (0.83, 0.5)]);
         }
         Icon::More => {
-            for x in [0.2, 0.5, 0.8] {
-                painter.circle_filled(p(r, x, 0.5), w * 0.09, color);
+            for x in [0.17, 0.5, 0.83] {
+                dot(x, 0.5, 0.095);
             }
         }
-        Icon::ChevronLeft | Icon::ChevronRight => {
-            let flip = |x: f32| if icon == Icon::ChevronRight { 1.0 - x } else { x };
-            let s = Stroke::new(stroke.width * 1.1, color);
-            painter.add(Shape::line(vec![p(r, flip(0.62), 0.2), p(r, flip(0.32), 0.5), p(r, flip(0.62), 0.8)], s));
-        }
+        Icon::ChevronLeft => line(&[(0.62, 0.2), (0.32, 0.5), (0.62, 0.8)]),
+        Icon::ChevronRight => line(&[(0.38, 0.2), (0.68, 0.5), (0.38, 0.8)]),
         Icon::Chevrons => {
-            let s = Stroke::new(stroke.width, color);
-            painter.add(Shape::line(vec![p(r, 0.28, 0.4), p(r, 0.5, 0.2), p(r, 0.72, 0.4)], s));
-            painter.add(Shape::line(vec![p(r, 0.28, 0.6), p(r, 0.5, 0.8), p(r, 0.72, 0.6)], s));
+            line(&[(0.27, 0.38), (0.5, 0.15), (0.73, 0.38)]);
+            line(&[(0.27, 0.62), (0.5, 0.85), (0.73, 0.62)]);
         }
         Icon::Crate => {
-            line(p(r, 0.1, 0.44), p(r, 0.9, 0.44));
-            line(p(r, 0.16, 0.44), p(r, 0.16, 0.86));
-            line(p(r, 0.84, 0.44), p(r, 0.84, 0.86));
-            line(p(r, 0.16, 0.86), p(r, 0.84, 0.86));
-            line(p(r, 0.16, 0.65), p(r, 0.84, 0.65));
-            line(p(r, 0.38, 0.14), p(r, 0.38, 0.44));
-            line(p(r, 0.58, 0.22), p(r, 0.58, 0.44));
+            // A box with its lid on and a handle.
+            outline(&[(0.08, 0.13), (0.92, 0.13), (0.92, 0.37), (0.08, 0.37)], 0.06);
+            bend(&[(0.16, 0.37), (0.16, 0.87), (0.84, 0.87), (0.84, 0.37)], 0.1);
+            line(&[(0.39, 0.59), (0.61, 0.59)]);
         }
         Icon::External => {
             // The box, open at the top right where the arrow leaves it.
-            line(p(r, 0.46, 0.2), p(r, 0.2, 0.2));
-            line(p(r, 0.2, 0.2), p(r, 0.2, 0.8));
-            line(p(r, 0.2, 0.8), p(r, 0.8, 0.8));
-            line(p(r, 0.8, 0.8), p(r, 0.8, 0.54));
-            line(p(r, 0.5, 0.5), p(r, 0.84, 0.16));
-            line(p(r, 0.58, 0.16), p(r, 0.84, 0.16));
-            line(p(r, 0.84, 0.16), p(r, 0.84, 0.42));
+            bend(&[(0.42, 0.2), (0.14, 0.2), (0.14, 0.86), (0.8, 0.86), (0.8, 0.58)], 0.1);
+            line(&[(0.48, 0.52), (0.88, 0.12)]);
+            line(&[(0.6, 0.12), (0.88, 0.12), (0.88, 0.4)]);
         }
         Icon::Note => {
-            painter.circle_filled(p(r, 0.36, 0.72), w * 0.13, color);
-            line(p(r, 0.47, 0.72), p(r, 0.47, 0.2));
-            line(p(r, 0.47, 0.2), p(r, 0.74, 0.28));
+            dot(0.25, 0.77, 0.15);
+            dot(0.73, 0.69, 0.15);
+            line(&[(0.355, 0.77), (0.355, 0.2), (0.835, 0.12), (0.835, 0.69)]);
         }
     }
 }
@@ -395,6 +393,29 @@ pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heart_outline_never_doubles_back() {
+        // A turn close to 180° is drawn as a long spike out of the line.
+        let edge = heart(Rect::from_min_size(Pos2::ZERO, vec2(16.0, 16.0)));
+        let n = edge.len();
+        for i in 0..n {
+            let (before, at, after) = (edge[(i + n - 1) % n], edge[i], edge[(i + 1) % n]);
+            assert!((at - before).length() > 0.05, "points {i} and the one before coincide");
+            assert!((at - before).normalized().dot((after - at).normalized()) > -0.5, "a spike at point {i}");
+        }
+    }
+
+    #[test]
+    fn rounded_paths_keep_their_ends_and_cut_corners() {
+        let corner = [pos2(0.0, 0.0), pos2(10.0, 0.0), pos2(10.0, 10.0)];
+        let open = rounded(&corner, 2.0, false);
+        assert_eq!((open[0], open[open.len() - 1]), (corner[0], corner[2]));
+        assert!(!open.contains(&corner[1]));
+        assert!(rounded(&corner, 2.0, true).iter().all(|q| !corner.contains(q)));
+        // A radius longer than the sides still stays within them.
+        assert!(rounded(&corner, 99.0, false).iter().all(|q| (0.0..=10.0).contains(&q.x) && (0.0..=10.0).contains(&q.y)));
+    }
 
     #[test]
     fn crescent_edges_meet_at_the_horns() {
