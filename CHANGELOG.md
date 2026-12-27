@@ -6,6 +6,8 @@
   no longer wipes what this computer had saved there before; what's saved while it's
   away is kept if dust quits before it's back, and no daily backup is made of a Crate
   that's missing it
+- Local files: a music file the tag reader crashes on is skipped, as intended, instead
+  of closing dust
 
 ## 0.65.0 (2026-12-28)
 
