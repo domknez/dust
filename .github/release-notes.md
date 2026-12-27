@@ -1,27 +1,58 @@
+<div align="center">
+
+<p><img src="https://raw.githubusercontent.com/domknez/dust/main/assets/dust-icon-pack/png/dust-256.png" width="96" alt="dust icon"></p>
+
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-c6f36b?style=flat-square&labelColor=1a1c1e) [![License: MIT](https://img.shields.io/badge/license-MIT-c6f36b?style=flat-square&labelColor=1a1c1e)](https://github.com/domknez/dust/blob/main/LICENSE) [![Ko-fi](https://img.shields.io/badge/support-Ko--fi-c6f36b?style=flat-square&labelColor=1a1c1e)](https://ko-fi.com/domknez)
+
+[README](https://github.com/domknez/dust#readme) · [Guide](https://github.com/domknez/dust/blob/main/docs/guide.md) · [Changelog](https://github.com/domknez/dust/blob/main/CHANGELOG.md)
+
+</div>
+
 ## Download
 
 | Platform | File |
 |---|---|
-| macOS 11+ (Apple Silicon and Intel) | `dust-…-macos.dmg` |
-| Windows 10/11 (x64) | `dust-…-windows-x64.zip` |
-| Linux x86_64 / ARM64 | `dust-…-linux-x86_64.tar.gz` / `dust-…-linux-aarch64.tar.gz` |
+| **macOS** 11+ (Apple Silicon and Intel) | `dust-…-macos.dmg` |
+| **Windows** 10/11 (x64) | `dust-…-windows-x64.zip` |
+| **Linux** x86_64 | `dust-…-linux-x86_64.tar.gz` |
+| **Linux** ARM64 | `dust-…-linux-aarch64.tar.gz` |
 
-Deezer Premium required. `SHA256SUMS.txt` lists checksums of every file. The bare
-`.exe` and `linux-…` binaries are what dust's in-app updater downloads; use the
-archives above to install.
+The other files are for dust's updater and Homebrew.
 
-**macOS:** open the DMG and drag dust to Applications. dust isn't notarized by Apple yet,
-so the first launch is blocked: open it once, then go to **System Settings → Privacy &
-Security** and click **Open Anyway**. After an update, macOS may ask once more for dust
-to use your saved login in the Keychain; choose **Always Allow**.
+You need Deezer Premium, a Navidrome / Subsonic server, music files on your computer, or any mix of them. If you already have dust, it installs new versions itself.
 
-**Windows:** unzip and run `dust.exe`. If SmartScreen says "Windows protected your PC",
-click **More info → Run anyway**.
+## Install
 
-**Linux:** unpack and run `./dust`. Needs WebKitGTK 4.1, ALSA and D-Bus (on Debian/Ubuntu:
-`sudo apt install libwebkit2gtk-4.1-0 libasound2t64 libdbus-1-3`). For a menu entry, copy
-`dust` to `~/.local/bin`, `dust.desktop` to `~/.local/share/applications` and `dust.png`
-to `~/.local/share/icons`.
+<details>
+<summary><b>macOS</b>: allow the first launch</summary>
 
-dust is free, with no ads and no tracking. If you'd like to support it:
-[Ko-fi](https://ko-fi.com/domknez).
+Open the DMG and drag dust to Applications. dust isn't notarized by Apple yet, so the first launch is blocked: open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+</details>
+
+<details>
+<summary><b>Windows</b>: if SmartScreen shows a warning</summary>
+
+Unzip and run `dust.exe`. If SmartScreen says "Windows protected your PC", click **More info → Run anyway**.
+
+</details>
+
+<details>
+<summary><b>Linux</b>: libraries and menu entry</summary>
+
+Unpack and run `./dust`. It needs WebKitGTK 4.1, ALSA and D-Bus. On Debian/Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-0 libasound2t64 libdbus-1-3
+```
+
+For a menu entry, copy `dust` to `~/.local/bin`, `dust.desktop` to `~/.local/share/applications` and `dust.png` to `~/.local/share/icons`.
+
+</details>
+
+<details>
+<summary><b>Package managers</b>: Homebrew, winget, AUR, Nix</summary>
+
+The commands are in the [README](https://github.com/domknez/dust#install).
+
+</details>
