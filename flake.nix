@@ -1,5 +1,5 @@
 {
-  description = "dust: ultra-lightweight desktop music player for Deezer and Navidrome";
+  description = "dust: ultra-lightweight desktop music player for Deezer, Navidrome and local files";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 

@@ -2,7 +2,7 @@
 name = "dust"
 version = "0.62.0"
 edition = "2024"
-description = "Free and open source, ultra-lightweight desktop music player for Deezer and Navidrome, with AirPlay 2 output"
+description = "Free and open source, ultra-lightweight desktop music player for Deezer, Navidrome and local files, with AirPlay 2 output"
 license = "MIT"
 repository = "https://github.com/domknez/dust"
 

@@ -6,7 +6,7 @@
 pkgname=dust-player-bin
 pkgver=0.44.0
 pkgrel=1
-pkgdesc="Lightweight desktop music player for Deezer and Navidrome, with AirPlay"
+pkgdesc="Lightweight desktop music player for Deezer, Navidrome and local files, with AirPlay"
 arch=('x86_64' 'aarch64')
 url="https://github.com/domknez/dust"
 license=('MIT')

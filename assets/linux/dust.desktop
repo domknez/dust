@@ -2,7 +2,7 @@
 Type=Application
 Name=dust
 GenericName=Music Player
-Comment=Lightweight Deezer client with AirPlay output
+Comment=Lightweight music player for Deezer, Navidrome and local files, with AirPlay output
 Exec=dust
 Icon=dust
 Terminal=false
