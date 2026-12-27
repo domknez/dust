@@ -387,7 +387,7 @@ pub(super) fn transport_buttons(ui: &mut Ui, controls: Rect, st: &Status, modes:
         if widgets::icon_button(ui, Icon::Prev, 16.0, colors().dim).clicked() {
             acts.push(Action::Player(Cmd::Prev));
         }
-        if widgets::play_button(ui, st.state == State::Playing, 40.0).clicked() {
+        if widgets::play_button(ui, matches!(st.state, State::Playing | State::Loading), 40.0).clicked() {
             acts.push(Action::Player(Cmd::Toggle));
         }
         if widgets::icon_button(ui, Icon::Next, 16.0, colors().dim).clicked() {

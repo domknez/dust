@@ -146,7 +146,7 @@ impl App {
         all.push(Command::new("Window", "Import a playlist…", || vec![Action::ImportPlaylist]));
 
         // The player.
-        let paused = st.state != crate::player::State::Playing;
+        let paused = !matches!(st.state, crate::player::State::Playing | crate::player::State::Loading);
         all.push(Command::new("Player", if paused { "Play" } else { "Pause" }, || vec![Action::Player(Cmd::Toggle)]).keys("Space"));
         all.push(Command::new("Player", "Next track", || vec![Action::Player(Cmd::Next)]));
         all.push(Command::new("Player", "Previous track", || vec![Action::Player(Cmd::Prev)]));

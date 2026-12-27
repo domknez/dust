@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Playback: when the network drops, dust keeps trying the track for a minute and plays
+  on from where it was once the network is back, instead of stopping until you press
+  play. Pausing or picking another track ends the wait
+
 ## 0.62.0 (2026-12-26)
 
 - Clearer icons: redrawn with fewer details, so they read at the small sizes they're

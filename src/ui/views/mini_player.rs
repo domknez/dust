@@ -91,7 +91,7 @@ impl App {
             transport_buttons(ui, controls, st, false, acts);
         } else {
             ui.scope_builder(UiBuilder::new().max_rect(controls), |ui| {
-                if widgets::play_button(ui, st.state == State::Playing, PLAY).clicked() {
+                if widgets::play_button(ui, matches!(st.state, State::Playing | State::Loading), PLAY).clicked() {
                     acts.push(Action::Player(Cmd::Toggle));
                 }
             });
