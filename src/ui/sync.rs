@@ -4,8 +4,9 @@
 //!
 //! Each is a log, one JSON line per change. In a sync folder every computer writes
 //! only its own file (`crate-<computer>.jsonl` in `<folder>/dust/`), so two never
-//! write the same file; each reads all of them and merges. A copy of both is put
-//! aside every day in `backups/<date>/` next to the settings, the last 14 kept.
+//! write the same file; each reads all of them and merges. What the folder can't
+//! take yet (it's away) waits in `<name>-pending.jsonl` next to the settings. A copy
+//! of both is put aside every day in `backups/<date>/` there, the last 14 kept.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -118,6 +119,28 @@ impl Log {
     /// Replace this computer's file with `lines`.
     pub fn rewrite(&self, lines: &[String]) -> bool {
         self.writable() && self.own().is_some_and(|file| write_lines(&file, lines))
+    }
+
+    /// Where lines wait while this computer's file can't be written.
+    fn pending_file(&self) -> Option<PathBuf> {
+        Some(self.local.as_ref()?.join(format!("{}-pending.jsonl", self.name)))
+    }
+
+    /// The lines waiting to go into this computer's file.
+    pub fn pending(&self) -> Vec<String> {
+        self.pending_file().and_then(|f| read_file(&f)).unwrap_or_default()
+    }
+
+    /// Keep `lines` waiting; none once they're written.
+    pub fn set_pending(&self, lines: &[String]) {
+        let Some(file) = self.pending_file() else { return };
+        if !lines.is_empty() {
+            write_lines(&file, lines);
+        } else if let Err(e) = std::fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log_warn!("could not remove {}: {e}", file.display());
+        }
     }
 
     /// Ask iCloud Drive for the files of this log it keeps only in the cloud (as
@@ -321,6 +344,8 @@ pub struct SyncState {
     pub error: Option<String>,
     /// The day last backed up ("2026-11-16").
     pub backed_up: Option<String>,
+    /// The day the database was last copied.
+    pub db_copied: Option<String>,
     /// What Settings shows of the folders, read with each check rather than on
     /// every frame it's drawn.
     pub seen: Seen,

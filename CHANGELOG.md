@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sync: when the sync folder was away as dust started, saving something to the Crate
+  no longer wipes what this computer had saved there before; what's saved while it's
+  away is kept if dust quits before it's back, and no daily backup is made of a Crate
+  that's missing it
+
 ## 0.65.0 (2026-12-28)
 
 - Windows: “Log in with Deezer” works when dust is installed in Program Files

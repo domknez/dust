@@ -33,10 +33,6 @@ impl App {
             return;
         }
         self.sync.checked = Some(std::time::Instant::now());
-        self.backup_if_due();
-        let backups = self.crates.store.log().backups_dir();
-        let count = |dir: &Path| Crate::load(Log::new("crate", Some(dir), None)).entries().len();
-        self.sync.seen.refresh(self.sync.dir.as_ref(), backups.as_deref(), count);
         if let Some(dir) = self.sync.dir.clone() {
             if dir.dir.is_dir() {
                 self.crates.store.log().fetch_from_icloud();
@@ -55,12 +51,20 @@ impl App {
             }
             ctx.request_repaint_after(sync::CHECK_EVERY);
         }
+        // After the folder was read: the Crate may have been without it until now.
+        self.copy_db_if_due();
+        self.backup_if_due();
+        let backups = self.crates.store.log().backups_dir();
+        let count = |dir: &Path| Crate::load(Log::new("crate", Some(dir), None)).entries().len();
+        self.sync.seen.refresh(self.sync.dir.as_ref(), backups.as_deref(), count);
     }
 
-    /// Today's backup of the Crate and the history, if it isn't made yet.
+    /// Today's backup of the Crate and the history, if it isn't made yet. Not while
+    /// the sync folder is away: the Crate may be missing what's in it, and such
+    /// backups would push the good ones out.
     fn backup_if_due(&mut self) {
         let today = sync::backup_name(when::today(&when::zone()));
-        if self.sync.backed_up.as_deref() == Some(today.as_str()) {
+        if self.sync.error.is_some() || self.sync.backed_up.as_deref() == Some(today.as_str()) {
             return;
         }
         let Some(root) = self.crates.store.log().backups_dir() else { return };
@@ -69,19 +73,26 @@ impl App {
             return;
         }
         sync::prune_backups(&root);
-        // The database (the whole history, the local library) once a day too: one
-        // copy, which a broken database is replaced with.
-        if let Some(settings) = root.parent() {
-            let copy = settings.join(crate::db::BACKUP);
-            let fresh = std::fs::metadata(&copy).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-            // Made today already (by an earlier run); else in the background, as a
-            // big library takes a moment.
-            if fresh.is_none_or(|age| age > std::time::Duration::from_secs(20 * 60 * 60)) {
-                let db = self.db.clone();
-                let _ = std::thread::Builder::new().name("db-copy".into()).spawn(move || db.back_up(&copy));
-            }
-        }
         self.sync.backed_up = Some(today);
+    }
+
+    /// The database (the whole history, the local library) once a day too: one
+    /// copy, which a broken database is replaced with.
+    fn copy_db_if_due(&mut self) {
+        let today = sync::backup_name(when::today(&when::zone()));
+        if self.sync.db_copied.as_deref() == Some(today.as_str()) {
+            return;
+        }
+        let Some(settings) = self.queues.dir() else { return };
+        let copy = settings.join(crate::db::BACKUP);
+        let fresh = std::fs::metadata(&copy).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        // Made today already (by an earlier run); else in the background, as a
+        // big library takes a moment.
+        if fresh.is_none_or(|age| age > std::time::Duration::from_secs(20 * 60 * 60)) {
+            let db = self.db.clone();
+            let _ = std::thread::Builder::new().name("db-copy".into()).spawn(move || db.back_up(&copy));
+        }
+        self.sync.db_copied = Some(today);
     }
 
     /// The Crate and the history as they are now, into `dir`.
@@ -111,8 +122,8 @@ impl App {
         self.crates.store.move_to(Log::new("crate", local.as_deref(), sync_dir.as_ref()));
         self.plays.move_to(Log::new("history", local.as_deref(), sync_dir.as_ref()));
         self.send_heard();
-        let (backed_up, seen) = (self.sync.backed_up.take(), std::mem::take(&mut self.sync.seen));
-        self.sync = SyncState { backed_up, seen, ..SyncState::new(sync_dir) };
+        let old = std::mem::take(&mut self.sync);
+        self.sync = SyncState { backed_up: old.backed_up, db_copied: old.db_copied, seen: old.seen, ..SyncState::new(sync_dir) };
         self.sync_tick(ctx);
         self.prefs.update(|p| p.sync_folder = folder);
         let message =
@@ -380,6 +391,31 @@ mod tests {
             _ => None,
         });
         assert_eq!(heard.and_then(|h| h.get(&track.id).copied()), Some(1_000), "the shuffle knows what was heard there");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn no_backup_is_made_while_the_sync_folder_is_away() {
+        let root = std::env::temp_dir().join(format!("dust-sync-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = SyncDir::new(&root, "Air-0001");
+        let mut t = crate::ui::app::testing::TestApp::new("");
+        let ctx = egui::Context::default();
+        let local = t.app.queues.dir().unwrap().to_path_buf();
+        // As dust starts with the folder away.
+        t.app.crates.store = Crate::load(Log::new("crate", Some(&local), Some(&folder)));
+        t.app.sync = SyncState::new(Some(folder.clone()));
+        t.app.sync_tick(&ctx);
+        let backups = local.join("backups");
+        assert!(sync::backups(&backups).is_empty(), "none of an empty Crate");
+        // It's back, with an entry in it: the backup has it.
+        std::fs::create_dir_all(&root).unwrap();
+        Crate::load(Log::new("crate", None, Some(&folder))).add("", Thing::Note, "", "from the folder");
+        t.app.sync.check_soon();
+        t.app.sync_tick(&ctx);
+        let made = sync::backups(&backups);
+        assert_eq!(made.len(), 1);
+        assert_eq!(Crate::load(Log::new("crate", Some(&made[0].1), None)).entries().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
