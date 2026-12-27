@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Windows: “Log in with Deezer” works when dust is installed in Program Files
+  or another folder you can't write to
+
 ## 0.62.0 (2026-12-26)
 
 - Clearer icons: redrawn with fewer details, so they read at the small sizes they're
