@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- macOS: menus at the top of the screen (File, Edit, View, Playback and Window; before,
+  only dust's own was there), with Settings and *Check for Updates…* where Mac apps keep
+  them. `⌃⌘F` makes the window full screen (it went to the search field), `⌘M` minimizes
+  it, and `⌘W` closes it while the music plays on (the Dock icon brings it back)
+- Fixed: `⌘4` and `⌘8` did nothing on a French keyboard, where those keys type `'` and
+  `!`. Number keys now open their page on such layouts (Ctrl on Windows and Linux)
+
 ## 0.62.0 (2026-12-26)
 
 - Clearer icons: redrawn with fewer details, so they read at the small sizes they're

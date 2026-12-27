@@ -9,7 +9,7 @@ use crate::player::{State, Status};
 use eframe::egui;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuEventHandler, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// Where the menu's (and the icon's) clicks go while the icon is up: the app's
@@ -95,6 +95,8 @@ pub struct Tray {
     previous: MenuItem,
     love: MenuItem,
     clicked: Receiver<Row>,
+    /// Who hears of menu clicks without the icon (macOS's menu bar).
+    before: Option<MenuEventHandler>,
     shown: Option<Shown>,
 }
 
@@ -124,9 +126,13 @@ impl Tray {
         }
         let (tx, clicked) = channel();
         *SINK.lock().unwrap_or_else(PoisonError::into_inner) = Some((tx, ctx.clone()));
-        MenuEvent::set_event_handler(Some(std::sync::Arc::new(|event: MenuEvent| {
+        let before = MenuEvent::set_event_handler(None);
+        let others = before.clone();
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if let Some(row) = Row::of(&event.id) {
                 send(row);
+            } else if let Some(others) = &others {
+                others(event);
             }
         })));
         // Handled, so they don't pile up unread. Linux's tray opens the menu on a
@@ -144,8 +150,14 @@ impl Tray {
         let builder = builder.with_icon_templated(icon(true)?);
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(icon(false)?);
-        let tray = builder.build().map_err(|e| e.to_string())?;
-        Ok(Tray { _icon: tray, now, toggle, next, previous, love, clicked, shown: None })
+        let tray = match builder.build() {
+            Ok(tray) => tray,
+            Err(e) => {
+                MenuEvent::set_event_handler(before);
+                return Err(e.to_string());
+            }
+        };
+        Ok(Tray { _icon: tray, now, toggle, next, previous, love, clicked, before, shown: None })
     }
 
     /// Bring the menu in line with `shown`; cheap when nothing changed.
@@ -167,7 +179,7 @@ impl Tray {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        MenuEvent::set_event_handler(None);
+        MenuEvent::set_event_handler(self.before.take());
         *SINK.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }

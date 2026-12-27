@@ -573,6 +573,8 @@ dust --debug-decode <playlist id> flac 60  # decrypt and decode 10 s from 0:60, 
   back / forward between pages
 - `⇧⌘M` / `Ctrl+Shift+M`: mini player on/off
 - `⌘,` / `Ctrl+,`: Settings (`Esc` closes them)
+- On macOS also `⌃⌘F`: the window full screen, `⌘M`: minimize, `⌘W`: close the window (the
+  music plays on; the Dock icon brings it back)
 - Double-click a track, or click its number: play from there
 - Click a track to pick it; `⌘`-click (`Ctrl`-click) adds or drops one, `Shift`-click
   picks a range, `⌘A` / `Ctrl+A` picks the whole list and `Esc` lets go. The right-click

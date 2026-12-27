@@ -286,8 +286,13 @@ mod tests {
 
     /// The pages ⌘`key` opens.
     fn shortcut(t: &TestApp, key: Key) -> Vec<View> {
+        press(t, key, None, egui::Modifiers::COMMAND)
+    }
+
+    /// The pages opened by the key that types `key` where `place` is on a US keyboard.
+    fn press(t: &TestApp, key: Key, place: Option<Key>, modifiers: egui::Modifiers) -> Vec<View> {
         let mut acts = crate::ui::action::Actions::default();
-        let press = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        let press = egui::Event::Key { key, physical_key: place, pressed: true, repeat: false, modifiers };
         let input = egui::RawInput { events: vec![press], ..Default::default() };
         t.ctx.run_ui(input, |ui| t.app.nav_shortcuts(ui.ctx(), &mut acts)).textures_delta.clear();
         acts.into_vec()
@@ -297,6 +302,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn number_keys_work_where_they_type_something_else() {
+        let t = logged_in("");
+        let command = egui::Modifiers::COMMAND;
+        assert_eq!(press(&t, Key::Quote, Some(Key::Num4), command), [View::Albums], "⌘4 on a French keyboard");
+        assert_eq!(press(&t, Key::Exclamationmark, Some(Key::Num8), command), [Page::NewReleases.view()]);
+        assert!(press(&t, Key::Minus, Some(Key::Num6), command).is_empty(), "zooms out");
+        assert!(press(&t, Key::OpenCurlyBracket, Some(Key::Num4), command | egui::Modifiers::ALT).is_empty(), "typed with AltGr");
+        assert!(press(&t, Key::Quote, Some(Key::Num4), egui::Modifiers::NONE).is_empty());
     }
 
     #[test]

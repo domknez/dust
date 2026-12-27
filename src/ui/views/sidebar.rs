@@ -225,7 +225,7 @@ impl App {
     pub(in crate::ui) fn nav_shortcuts(&self, ctx: &egui::Context, acts: &mut Actions) {
         let pages =
             std::iter::once((Key::Num1, View::Home)).chain(self.pages_on().into_iter().filter_map(|p| Some((p.key_code()?, p.view()))));
-        let pressed = pages.into_iter().find(|(key, _)| ctx.input_mut(|i| i.consume_shortcut(&shortcuts::page(*key))));
+        let pressed = pages.into_iter().find(|(key, _)| ctx.input_mut(|i| shortcuts::consume_page(i, *key)));
         if let Some((_, view)) = pressed {
             acts.push(Action::Open(view));
         }

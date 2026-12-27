@@ -9,6 +9,7 @@
 //! - [`now_playing`]: media keys and the OS "Now Playing" widget; [`notify`]: a
 //!   notification for each new track while dust is in the background; [`taskbar`]:
 //!   previous, play/pause and next under the window's taskbar thumbnail (Windows)
+//! - [`menu_bar`]: the menus at the top of the screen (macOS)
 //! - [`updates`]: background update checks and installs
 //! - [`sources`]: the logged-in music sources: connecting, switching, the account menu's rows
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
@@ -42,6 +43,9 @@ mod library;
 mod likes;
 mod load;
 mod local_files;
+// The menus are only up on macOS; tested everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod menu_bar;
 mod notify;
 mod now_playing;
 mod palette;
