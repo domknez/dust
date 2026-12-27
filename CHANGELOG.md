@@ -8,6 +8,8 @@
   that's missing it
 - Local files: a music file the tag reader crashes on is skipped, as intended, instead
   of closing dust
+- Logins kept by 0.18 or earlier are no longer lost if the keychain refuses the move to
+  the new item
 
 ## 0.65.0 (2026-12-28)
 

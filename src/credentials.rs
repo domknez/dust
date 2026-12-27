@@ -94,18 +94,32 @@ fn read() -> Option<Logins> {
 
 /// Move the logins from their old items into the one item (once).
 fn migrate() -> Logins {
-    let take = |account: &str| {
-        let entry = entry_for(account)?;
-        let value = entry.get_password().ok()?;
-        let _ = entry.delete_credential();
-        Some(value)
-    };
-    let logins = Logins(OLD_ITEMS.iter().filter_map(|(account, source)| Some((source.login_key.to_string(), take(account)?))).collect());
-    if logins != Logins::default() {
-        log_info!("moved the stored logins into one keychain item");
-        if let Err(e) = write(&logins) {
-            log_warn!("{e}");
+    move_items(&OLD_ITEMS, write)
+}
+
+/// The logins in the `old` items, which go once `write` has kept them: when it
+/// can't, they stay for the next start.
+fn move_items(old: &[(&str, SourceId)], write: impl FnOnce(&Logins) -> Result<(), String>) -> Logins {
+    let found: Vec<_> = old
+        .iter()
+        .filter_map(|(account, source)| {
+            let entry = entry_for(account)?;
+            let secret = entry.get_password().ok()?;
+            Some((entry, source.login_key.to_string(), secret))
+        })
+        .collect();
+    let logins = Logins(found.iter().map(|(_, key, secret)| (key.clone(), secret.clone())).collect());
+    if found.is_empty() {
+        return logins;
+    }
+    match write(&logins) {
+        Ok(()) => {
+            for (entry, ..) in &found {
+                let _ = entry.delete_credential();
+            }
+            log_info!("moved the stored logins into one keychain item");
         }
+        Err(e) => log_warn!("the stored logins stay in their old keychain items: {e}"),
     }
     logins
 }
@@ -214,6 +228,18 @@ mod tests {
         let read = cached(&mut slot, || Some(logins(&[("arl", "abc")]))).cloned();
         assert_eq!(read, Some(logins(&[("arl", "abc")])), "the next call reads again");
         assert_eq!(cached(&mut slot, || panic!("read once")).cloned(), read, "and keeps it");
+    }
+
+    #[test]
+    fn old_items_go_only_once_their_logins_are_kept() {
+        let old = [("old-item-test", crate::deezer::ID)];
+        let item = entry_for("old-item-test").unwrap();
+        item.set_password("abc").unwrap();
+        let abc = logins(&[("arl", "abc")]);
+        assert_eq!(move_items(&old, |_| Err("refused".into())), abc, "usable until dust quits");
+        assert_eq!(item.get_password().unwrap(), "abc", "and still there for the next start");
+        assert_eq!(move_items(&old, |l| if *l == abc { Ok(()) } else { Err("wrong logins".into()) }), abc);
+        assert!(matches!(item.get_password(), Err(keyring_core::Error::NoEntry)), "gone once kept");
     }
 
     #[test]
