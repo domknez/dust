@@ -136,8 +136,9 @@ jobs:
       - name: Package
         run: |
           name="dust-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}"
-          mkdir -p "stage/$name" dist
+          mkdir -p "stage/$name/docs" dist
           cp target/release/dust README.md LICENSE assets/linux/dust.desktop "stage/$name/"
+          cp docs/guide.md "stage/$name/docs/"
           cp assets/dust-icon-pack/png/dust-256.png "stage/$name/dust.png"
           tar -C stage -czf "dist/$name.tar.gz" "$name"
           # Bare binary for in-app updates.
@@ -166,8 +167,9 @@ jobs:
         shell: bash
         run: |
           name="dust-${{ needs.version.outputs.version }}-windows-x64"
-          mkdir -p "dist/$name"
+          mkdir -p "dist/$name/docs"
           cp target/release/dust.exe README.md LICENSE "dist/$name/"
+          cp docs/guide.md "dist/$name/docs/"
           cd dist && 7z a "$name.zip" "$name" >/dev/null
           # Bare executable for in-app updates.
           cp "$name/dust.exe" "$name.exe"
