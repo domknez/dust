@@ -302,11 +302,12 @@ fn entries(text: &str) -> BTreeMap<String, String> {
     text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect()
 }
 
-/// A settings file's text with `changes` written into it.
+/// A settings file's text with `changes` written into it. A value stays on its
+/// line: one from outside (a speaker's name) can't add settings of its own.
 fn merge(text: &str, changes: &[(&str, String)]) -> String {
     let mut all = entries(text);
     for (k, v) in changes {
-        all.insert(k.to_string(), v.clone());
+        all.insert(k.to_string(), v.replace(['\n', '\r'], " "));
     }
     all.iter().map(|(k, v)| format!("{k}={v}\n")).collect()
 }
@@ -418,5 +419,13 @@ mod tests {
     fn saving_keeps_other_lines() {
         let text = merge("future=1\nquality=flac\n", &[("quality", "mp3_128".into())]);
         assert_eq!(text, "future=1\nquality=mp3_128\n");
+    }
+
+    #[test]
+    fn a_speakers_name_cannot_add_settings() {
+        let text = merge("", &[("output", "Kitchen\r\nremote=true\nremote_key=5f0c9e2a7b114d3e8a6f0b9c2d4e6f81".into())]);
+        assert_eq!(text.lines().count(), 1);
+        let p = Prefs::parse(&text);
+        assert!(!p.remote_on && p.output.is_some_and(|o| o.starts_with("Kitchen")));
     }
 }

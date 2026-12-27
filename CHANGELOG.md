@@ -6,6 +6,7 @@
   no longer wipes what this computer had saved there before; what's saved while it's
   away is kept if dust quits before it's back, and no daily backup is made of a Crate
   that's missing it
+- A speaker's name with line breaks in it can't change dust's settings
 - Local files: a music file the tag reader crashes on is skipped, as intended, instead
   of closing dust
 - Logins kept by 0.18 or earlier are no longer lost if the keychain refuses the move to
