@@ -236,6 +236,7 @@ impl App {
         let ctx = &cc.egui_ctx;
         let prefs = Prefs::load();
         super::appkit::restore_place();
+        super::appkit::wake_for_opened(ctx);
         style::install_fonts(ctx);
         style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
         ctx.set_zoom_factor(prefs.ui_scale);
@@ -921,8 +922,10 @@ impl eframe::App for App {
     /// on each new track), so the history, the saved queue, the system's
     /// now-playing info and sync keep up without the window on screen.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        style::set_still(ctx, super::appkit::reduce_motion());
         self.close_tick(ctx);
         self.tick(ctx);
+        self.opened_tick(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

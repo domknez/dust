@@ -270,7 +270,7 @@ impl App {
         self.mini_player.is_none() && self.stage.is_none() && ctx.input(|i| i.viewport().minimized != Some(true))
     }
 
-    fn show_full_window(&mut self, ctx: &egui::Context) {
+    pub(super) fn show_full_window(&mut self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
         if self.mini_player.is_some() {
             self.toggle_mini_player(ctx);

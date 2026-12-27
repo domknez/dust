@@ -1,6 +1,6 @@
 //! Decorative touches: the wordmark, the playing-track equalizer and fades.
 
-use crate::ui::style::{colors, radius, typography as ty};
+use crate::ui::style::{colors, eased, radius, typography as ty};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Painter, Pos2, Rect, pos2, vec2};
 use std::time::Duration;
 
@@ -17,7 +17,8 @@ pub fn wordmark(painter: &Painter, at: Pos2, align: Align2, style: ty::Text) {
 }
 
 /// Three little bars marking the current track; they dance while playing.
-pub fn equalizer(p: &Painter, r: Rect, animated: bool) {
+pub fn equalizer(p: &Painter, r: Rect, playing: bool) {
+    let animated = playing && eased(p.ctx(), 1.0) > 0.0;
     let t = if animated { p.ctx().input(|i| i.time) as f32 } else { 0.0 };
     for (k, phase) in [0.0f32, 1.7, 3.1].into_iter().enumerate() {
         let height = if animated { 0.35 + 0.65 * (0.5 + 0.5 * (t * 7.0 + phase).sin()) } else { 0.5 };

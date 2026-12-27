@@ -10,6 +10,8 @@
 //!   notification for each new track while dust is in the background; [`taskbar`]:
 //!   previous, play/pause and next under the window's taskbar thumbnail (Windows)
 //! - [`menu_bar`]: the menus at the top of the screen (macOS)
+//! - [`appkit`]: what dust asks of macOS itself; [`opened`]: files and links opened
+//!   with dust (macOS)
 //! - [`updates`]: background update checks and installs
 //! - [`sources`]: the logged-in music sources: connecting, switching, the account menu's rows
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
@@ -49,6 +51,9 @@ mod local_files;
 mod menu_bar;
 mod notify;
 mod now_playing;
+// Files and links are only opened with dust on macOS; tested everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod opened;
 mod palette;
 mod playlist_edit;
 mod playlist_file;
@@ -99,5 +104,6 @@ pub fn run() -> eframe::Result {
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_title_shown(false).with_titlebar_shown(false);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    appkit::accept_opened();
     eframe::run_native("dust", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

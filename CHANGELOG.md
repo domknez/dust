@@ -9,6 +9,13 @@
 - macOS: the window's red button closes it the same way, without quitting dust (`⌘Q`
   does, as before); the window opens where it was and as big as it was; the Dock icon's
   menu has play/pause, next, previous and love; and the Dock icon is sharp at any size
+- macOS: VoiceOver reads and works dust's controls: buttons, tracks, cards, menus,
+  settings, and the position and volume, which it moves in steps
+- macOS: M3U, CSV and TSV playlists open with dust from Finder (*Open With*, or dropped
+  on the Dock icon) to import them, and `dust://` links show their page: a Deezer link
+  with `dust` in place of `https`
+- macOS: with *Reduce motion* on in System Settings, pages, lyrics and the full-screen
+  player change without sliding or fading, and the equalizer bars stand still
 - Fixed: `⌘4` and `⌘8` did nothing on a French keyboard, where those keys type `'` and
   `!`. Number keys now open their page on such layouts (Ctrl on Windows and Linux)
 

@@ -266,6 +266,7 @@ fn genre_pills<'a>(ui: &Ui, left: f32, y: f32, right: f32, genres: &'a [String])
             break;
         }
         let resp = ui.interact(pill, ui.scope_id().with(("genre", genre)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        widgets::button_named(&resp, genre);
         let (edge, text) = if resp.hovered() { (p.accent, p.text) } else { (p.border, p.dim) };
         ui.painter().rect_stroke(pill, CornerRadius::same(9), egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         ui.painter().galley(pos2(pill.left() + 8.0, y - galley.size().y / 2.0), galley, text);
@@ -304,6 +305,7 @@ pub(in crate::ui) fn tabs(ui: &Ui, right_top: egui::Pos2, labels: &[&str], selec
         x -= width + 4.0;
         let resp = ui.interact(rect, ui.scope_id().with(("tab", i)), Sense::click());
         let on = i == selected;
+        widgets::choice_named(&resp, label, on);
         let color = match (on, resp.hovered()) {
             (true, _) => p.bg,
             (false, true) => p.text,
@@ -329,6 +331,7 @@ fn release(ui: &mut Ui, covers: &mut Covers, item: &Item, acts: &mut Actions) {
     let size = rect.width();
     let art = Rect::from_min_size(rect.min, Vec2::splat(size));
     let resp = ui.interact(rect, ui.scope_id().with(("release", &item.id)), Sense::click());
+    widgets::button_named(&resp, &item.title);
     widgets::cover(ui, covers, item.picture.as_ref(), metrics::GRID_CARD_PX, art, radius::CARD);
     let mut play = false;
     if resp.hovered() {
@@ -411,6 +414,7 @@ fn show_timeline(
             y += TIMELINE_ROW;
             let Some(coll) = Coll::from_item(item) else { continue };
             let resp = ui.interact(rect, ui.scope_id().with(("timeline", &item.id)), Sense::click());
+            widgets::button_named(&resp, &item.title);
             if resp.hovered() {
                 ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
             }

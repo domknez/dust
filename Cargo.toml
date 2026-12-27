@@ -55,6 +55,8 @@ notify = "9"
 sys-locale = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# VoiceOver reads dust's window through AccessKit.
+eframe = { version = "0.37", default-features = false, features = ["accesskit"] }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 # Keeping macOS from napping dust while it plays (audio goes to the network, so the
 # system can't tell), and real-time priority for the audio threads.

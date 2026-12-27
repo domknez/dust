@@ -6,7 +6,7 @@ use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, radius, typography as ty};
-use crate::ui::widgets::text_left;
+use crate::ui::widgets::{self, text_left};
 use crate::update::{self, Release, Restart, Staged};
 use eframe::egui::{self, CornerRadius, Rect, Sense, Ui, Vec2, pos2, vec2};
 use std::sync::Arc;
@@ -231,6 +231,7 @@ impl App {
         };
         ui.add_space(BUTTON_GAP);
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), BUTTON_HEIGHT), Sense::click());
+        widgets::button_named(&resp, &label);
         let fill = if resp.hovered() { p.raised } else { p.surface };
         ui.painter().rect_filled(rect, CornerRadius::same(radius::PANEL), fill);
         let icon_rect = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(14.0));

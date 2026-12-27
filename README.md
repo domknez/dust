@@ -209,6 +209,11 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
   Linux MPRIS)
 - **Dock menu** (macOS): play/pause, next, previous and love with a right click on dust's
   Dock icon
+- **Opens files and links** (macOS): an M3U, CSV or TSV playlist opened with dust from
+  Finder is imported, and a `dust://` link (a Deezer link with `dust` in place of
+  `https`) shows its page; links never play or change anything
+- **VoiceOver and Reduce motion** (macOS): VoiceOver reads and works dust's controls, and
+  with *Reduce motion* on nothing slides or fades but the short messages
 - **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail
   when you hover its taskbar icon
 - **Menu bar / tray icon** (off until turned on in Settings → *General*): the logo's
@@ -635,6 +640,7 @@ src/
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
 │   ├── menu_bar.rs    the menus of macOS's menu bar and Dock icon (appkit.rs: its calls)
 │   ├── window.rs      the window on macOS: closing without quitting, opening where it was
+│   ├── opened.rs      playlist files and dust:// links the system opens with dust (macOS)
 │   ├── plays.rs       the play history (in dust.db; synced through history-<computer>.jsonl)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)

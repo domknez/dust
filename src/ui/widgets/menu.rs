@@ -1,11 +1,12 @@
 //! Popover menus and their rows.
 
+use super::named::{all_said, button_named, choice_named};
 use super::text::text_left;
 use crate::model::{Playlist, PlaylistId};
 use crate::ui::state::PlayMode;
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, radius, typography as ty};
-use eframe::egui::{self, Color32, CornerRadius, Key, Response, Sense, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Key, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 const CONTEXT_MENU_WIDTH: f32 = 190.0;
 /// Playlists used last, offered on top of "Add to playlist".
@@ -76,6 +77,12 @@ pub fn popover_frame(ctx: &egui::Context) -> egui::Frame {
 pub fn menu_row(ui: &mut Ui, icon: Option<Icon>, title: &str, subtitle: Option<&str>, checked: bool, color: Color32) -> Response {
     let height = if subtitle.is_some() { 46.0 } else { 36.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let name = all_said(&[title, subtitle.unwrap_or_default()]);
+    if checked {
+        choice_named(&resp, &name, true)
+    } else {
+        button_named(&resp, &name)
+    }
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL - 1), colors().raised);
     }
@@ -114,6 +121,7 @@ pub fn switch_row(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: bool, en
     let height = if subtitle.is_some() { 50.0 } else { 38.0 };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+    resp.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, on, all_said(&[title, subtitle.unwrap_or_default()])));
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL - 1), p.raised);
     }
@@ -150,6 +158,7 @@ pub fn switch_row(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: bool, en
 /// Menu entry with its keyboard shortcut right-aligned, as in native menus.
 pub fn shortcut_row(ui: &mut Ui, icon: Icon, title: &str, keys: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    button_named(&resp, title);
     let p = colors();
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL - 1), p.raised);
