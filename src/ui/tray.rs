@@ -305,7 +305,7 @@ impl App {
         for row in clicked {
             match (row, st) {
                 (Row::Show, _) => show_window(ctx),
-                (Row::Quit, _) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                (Row::Quit, _) => self.quit(ctx),
                 (_, None) => {}
                 (Row::Toggle, Some(st)) => self.global_key(ctx, GlobalKey::Toggle, st),
                 (Row::Next, Some(st)) => self.global_key(ctx, GlobalKey::Next, st),

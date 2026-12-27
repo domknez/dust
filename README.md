@@ -207,6 +207,8 @@ You can use dust with only one of them: the login screen offers *Log in with Dee
 - **Media keys and Now Playing:** keyboard and headset media keys, plus the system's
   Now Playing controls with cover art (macOS Control Center, Windows media overlay,
   Linux MPRIS)
+- **Dock menu** (macOS): play/pause, next, previous and love with a right click on dust's
+  Dock icon
 - **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail
   when you hover its taskbar icon
 - **Menu bar / tray icon** (off until turned on in Settings → *General*): the logo's
@@ -573,8 +575,8 @@ dust --debug-decode <playlist id> flac 60  # decrypt and decode 10 s from 0:60, 
   back / forward between pages
 - `⇧⌘M` / `Ctrl+Shift+M`: mini player on/off
 - `⌘,` / `Ctrl+,`: Settings (`Esc` closes them)
-- On macOS also `⌃⌘F`: the window full screen, `⌘M`: minimize, `⌘W`: close the window (the
-  music plays on; the Dock icon brings it back)
+- On macOS also `⌃⌘F`: the window full screen, `⌘M`: minimize, `⌘W` (or the red
+  button): close the window (the music plays on; the Dock icon brings it back), `⌘Q`: quit
 - Double-click a track, or click its number: play from there
 - Click a track to pick it; `⌘`-click (`Ctrl`-click) adds or drops one, `Shift`-click
   picks a range, `⌘A` / `Ctrl+A` picks the whole list and `Esc` lets go. The right-click
@@ -631,6 +633,8 @@ src/
 │   ├── local_files.rs the music folders dialog, their scan in Settings
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
+│   ├── menu_bar.rs    the menus of macOS's menu bar and Dock icon (appkit.rs: its calls)
+│   ├── window.rs      the window on macOS: closing without quitting, opening where it was
 │   ├── plays.rs       the play history (in dust.db; synced through history-<computer>.jsonl)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)

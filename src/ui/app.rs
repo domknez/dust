@@ -203,6 +203,10 @@ pub struct App {
     now_playing: Option<NowPlaying>,
     taskbar: Option<Taskbar>,
     pub(super) menu_bar: Option<super::menu_bar::MenuBar>,
+    /// dust was told to quit, not only to close its window.
+    pub(super) quitting: bool,
+    /// Where the window was last saved to be.
+    pub(super) place: Option<egui::Rect>,
     /// Global shortcuts while they're on, or why they couldn't be.
     pub(super) global_keys: Option<GlobalKeys>,
     pub(super) global_keys_error: Option<String>,
@@ -231,6 +235,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
         let prefs = Prefs::load();
+        super::appkit::restore_place();
         style::install_fonts(ctx);
         style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
         ctx.set_zoom_factor(prefs.ui_scale);
@@ -333,6 +338,8 @@ impl App {
             now_playing: None,
             taskbar: None,
             menu_bar: None,
+            quitting: false,
+            place: None,
             global_keys: None,
             global_keys_error: None,
             tray: None,
@@ -914,6 +921,7 @@ impl eframe::App for App {
     /// on each new track), so the history, the saved queue, the system's
     /// now-playing info and sync keep up without the window on screen.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.close_tick(ctx);
         self.tick(ctx);
     }
 
@@ -921,6 +929,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         log_repaint_causes(&ctx);
         self.menu_bar_input(&ctx);
+        self.keep_place(&ctx);
         self.sync_appearance(&ctx);
         self.sync_scale(&ctx);
         self.covers.begin_frame();

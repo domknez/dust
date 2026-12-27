@@ -4,9 +4,12 @@
 //! macOS gives a menu's shortcut to the menu, not to the window. A pick that has
 //! a shortcut in dust is handed on as that key press, so it does what the key does
 //! elsewhere, wherever the listener is (⌘A in a text field, say, or in a list).
+//!
+//! The Dock icon's menu (a right click on it) has the player's part of them.
 
 use super::action::Action;
 use super::app::App;
+use super::appkit;
 use super::global_keys::GlobalKey;
 use super::shortcuts;
 use super::views::Section;
@@ -101,6 +104,7 @@ fn accelerator(keys: KeyboardShortcut) -> Option<Accelerator> {
 /// The menus, up as long as this is kept.
 pub struct MenuBar {
     _menu: Menu,
+    _dock: Submenu,
     picked: Receiver<Pick>,
     /// Key presses for the window's next frame.
     events: Vec<Event>,
@@ -171,17 +175,21 @@ impl MenuBar {
                 &PredefinedMenuItem::fullscreen(None),
             ],
         )?;
-        let playback = Submenu::with_items(
-            "Playback",
-            true,
-            &[
-                &item("Play/Pause", Pick::Player(GlobalKey::Toggle)),
-                &item("Next", Pick::Player(GlobalKey::Next)),
-                &item("Previous", Pick::Player(GlobalKey::Previous)),
-                &line(),
-                &item("Love/Unlove", Pick::Player(GlobalKey::Love)),
-            ],
-        )?;
+        // The same in the menu bar and on the Dock icon.
+        let mut player = || {
+            Submenu::with_items(
+                "Playback",
+                true,
+                &[
+                    &item("Play/Pause", Pick::Player(GlobalKey::Toggle)),
+                    &item("Next", Pick::Player(GlobalKey::Next)),
+                    &item("Previous", Pick::Player(GlobalKey::Previous)),
+                    &line(),
+                    &item("Love/Unlove", Pick::Player(GlobalKey::Love)),
+                ],
+            )
+        };
+        let (playback, dock) = (player()?, player()?);
         let window = Submenu::with_items(
             "Window",
             true,
@@ -192,6 +200,7 @@ impl MenuBar {
         {
             menu.init_for_nsapp();
             window.set_as_windows_menu_for_nsapp();
+            appkit::set_dock_menu(tray_icon::menu::ContextMenu::ns_menu(&dock).cast());
         }
         let (tx, picked) = channel();
         let ctx = ctx.clone();
@@ -202,7 +211,7 @@ impl MenuBar {
                 ctx.request_repaint();
             }
         })));
-        Ok(Self { _menu: menu, picked, events: Vec::new() })
+        Ok(Self { _menu: menu, _dock: dock, picked, events: Vec::new() })
     }
 }
 
@@ -270,60 +279,6 @@ impl App {
             self.toggle_stage(ctx);
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-mod appkit {
-    use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
-    use std::ffi::CStr;
-
-    /// The shared application; None before it's there.
-    fn app() -> Option<*mut AnyObject> {
-        let class = AnyClass::get(c"NSApplication")?;
-        // SAFETY: a plain AppKit message with the types AppKit declares.
-        let app: *mut AnyObject = unsafe { msg_send![class, sharedApplication] };
-        (!app.is_null()).then_some(app)
-    }
-
-    /// Send `action` to the window with the keyboard if it's one of the system's;
-    /// false when it's dust's own, or there is none. On the main thread.
-    pub fn send_to_system_window(action: &CStr) -> bool {
-        let (Some(app), Some(winit_window)) = (app(), AnyClass::get(c"WinitWindow")) else { return false };
-        // SAFETY: plain AppKit messages to the shared application and its window, on
-        // the main thread (menus are picked there), with the types AppKit declares.
-        unsafe {
-            let window: *mut AnyObject = msg_send![app, keyWindow];
-            if window.is_null() {
-                return false;
-            }
-            let ours: Bool = msg_send![window, isKindOfClass: winit_window];
-            if ours.as_bool() {
-                return false;
-            }
-            let nil: *mut AnyObject = std::ptr::null_mut();
-            let _: Bool = msg_send![app, sendAction: Sel::register(action), to: nil, from: nil];
-        }
-        true
-    }
-
-    /// Hide dust, as ⌘H does: the music plays on, and the Dock icon brings it back.
-    /// On the main thread.
-    pub fn hide_app() {
-        let Some(app) = app() else { return };
-        let nil: *mut AnyObject = std::ptr::null_mut();
-        // SAFETY: a plain AppKit message on the main thread (the UI's).
-        let _: () = unsafe { msg_send![app, hide: nil] };
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod appkit {
-    pub fn send_to_system_window(_: &std::ffi::CStr) -> bool {
-        false
-    }
-
-    pub fn hide_app() {}
 }
 
 #[cfg(test)]

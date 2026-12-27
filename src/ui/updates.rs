@@ -246,7 +246,7 @@ impl App {
     pub(in crate::ui) fn install_update(&mut self, ctx: &egui::Context) {
         if let Some(restart) = self.updates.act(ctx) {
             update::relaunch(&restart);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.quit(ctx);
         }
     }
 }

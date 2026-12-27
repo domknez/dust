@@ -6,6 +6,9 @@
   only dust's own was there), with Settings and *Check for Updates…* where Mac apps keep
   them. `⌃⌘F` makes the window full screen (it went to the search field), `⌘M` minimizes
   it, and `⌘W` closes it while the music plays on (the Dock icon brings it back)
+- macOS: the window's red button closes it the same way, without quitting dust (`⌘Q`
+  does, as before); the window opens where it was and as big as it was; the Dock icon's
+  menu has play/pause, next, previous and love; and the Dock icon is sharp at any size
 - Fixed: `⌘4` and `⌘8` did nothing on a French keyboard, where those keys type `'` and
   `!`. Number keys now open their page on such layouts (Ctrl on Windows and Linux)
 

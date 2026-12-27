@@ -28,6 +28,7 @@
 mod action;
 pub(crate) mod alarm;
 mod app;
+mod appkit;
 mod bans;
 mod browse;
 mod covers;
@@ -73,6 +74,7 @@ mod tray;
 mod updates;
 mod views;
 mod widgets;
+mod window;
 
 use app::App;
 use eframe::egui;
@@ -85,11 +87,14 @@ pub use style::{Accent, Appearance};
 pub fn run() -> eframe::Result {
     crate::log::to_file();
     log_info!("dust {} starting ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    // As an app on macOS, dust has its icon from there, sharp at every size. An empty
+    // one leaves it be; a bare binary has none.
+    let icon = if cfg!(target_os = "macos") && notify::available() { egui::IconData::default() } else { crate::icon::window_icon() };
     let viewport = egui::ViewportBuilder::default()
         .with_title("dust")
         .with_inner_size(metrics::WINDOW_SIZE)
         .with_min_inner_size(metrics::MIN_WINDOW_SIZE)
-        .with_icon(std::sync::Arc::new(crate::icon::window_icon()));
+        .with_icon(std::sync::Arc::new(icon));
     // Content under a transparent title bar, traffic lights floating over the sidebar.
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_title_shown(false).with_titlebar_shown(false);
