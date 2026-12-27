@@ -328,6 +328,24 @@ dust is free and stays free, with no ads and no tracking. If it makes your liste
 better, you can buy me a coffee on [Ko-fi](https://ko-fi.com/domknez): it buys time for
 new features and fixes. Never expected, always appreciated.
 
+## Maintainer and contributors
+
+<div align="center">
+
+<a href="https://github.com/domknez"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/domknez&w=192&h=192&fit=cover&mask=circle&output=png" width="96" alt="Domagoj Knez" title="Domagoj Knez"></a><br>
+[![Maintainer: Domagoj Knez](https://img.shields.io/badge/maintainer-Domagoj%20Knez-c6f36b?style=flat-square&labelColor=1a1c1e)](https://github.com/domknez)
+
+<p>
+<!-- contributors:start (scripts/bump-version.py rewrites these at each release) -->
+<a href="https://github.com/untypequicode"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/untypequicode&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="untypequicode" title="untypequicode"></a>
+<a href="https://github.com/Ilan-LP"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/Ilan-LP&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="Ilan-LP" title="Ilan-LP"></a>
+<!-- contributors:end -->
+<br>
+<a href="https://github.com/domknez/dust/graphs/contributors"><img src="https://img.shields.io/badge/contributors-see%20all-c6f36b?style=flat-square&labelColor=1a1c1e" alt="Contributors: see all"></a>
+</p>
+
+</div>
+
 ## Credits
 
 - AirPlay 2 pairing, encryption and PTP timing follow the approach of
