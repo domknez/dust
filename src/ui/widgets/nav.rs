@@ -1,5 +1,6 @@
 //! Sidebar navigation.
 
+use super::named::choice_named;
 use super::text::text_left;
 use crate::ui::style::{colors, metrics, radius, typography as ty};
 use eframe::egui::{self, CornerRadius, Response, Sense, Ui, pos2, vec2};
@@ -8,6 +9,7 @@ use eframe::egui::{self, CornerRadius, Response, Sense, Ui, pos2, vec2};
 /// is drawn inverted.
 pub fn sidebar_item(ui: &mut Ui, label: &str, hint: Option<&str>, selected: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), metrics::NAV_ROW), Sense::click());
+    choice_named(&resp, label, selected);
     let p = colors();
     let corner = CornerRadius::same(radius::ROW);
     let (text, hint_color) = if selected {

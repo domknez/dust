@@ -52,6 +52,7 @@ fn result_row(ui: &mut Ui, covers: &mut Covers, rect: Rect, item: &Item, acts: &
     let Some(coll) = Coll::from_item(item) else { return };
     let p = colors();
     let resp = ui.interact(rect, ui.scope_id().with(("result", &item.id)), Sense::click());
+    widgets::button_named(&resp, &widgets::all_said(&[&item.title, &item.subtitle]));
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
     }

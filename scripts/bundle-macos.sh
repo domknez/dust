@@ -65,6 +65,27 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>_raop._tcp</string>
     <string>_dacp._tcp</string>
   </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Playlist</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.m3u-playlist</string>
+        <string>public.comma-separated-values-text</string>
+        <string>public.tab-separated-values-text</string>
+      </array>
+    </dict>
+  </array>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>io.github.domknez.dust</string>
+      <key>CFBundleURLSchemes</key><array><string>dust</string></array>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key><string>MIT License. Free and open source.</string>
 </dict>
 </plist>

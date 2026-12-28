@@ -2,6 +2,7 @@
 
 use super::art::cover;
 use super::menu::queue_menu;
+use super::named::{all_said, button_named, choice_named};
 use super::text::{artist_links, text_left};
 use crate::model::{ArtistRef, GENRE_FLOW, Item, Track};
 use crate::ui::covers::Covers;
@@ -23,17 +24,18 @@ pub enum CardClick {
 pub fn card(ui: &mut Ui, covers: &mut Covers, coll: &Coll) -> CardClick {
     let w = metrics::HOME_CARD;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, w + metrics::CARD_TEXT), Sense::click());
+    button_named(&resp, &all_said(&[&coll.title, &coll.subtitle]));
     let art = Rect::from_min_size(rect.min, Vec2::splat(w));
     let corner = if coll.round() { (w / 2.0) as u8 } else { radius::CARD };
     cover(ui, covers, coll.picture.as_ref(), metrics::HOME_CARD_PX, art, corner);
-    let mut click = CardClick::None;
+    let mut click = if resp.clicked() { CardClick::Open } else { CardClick::None };
     if resp.hovered() {
         ui.painter().rect_filled(art, CornerRadius::same(corner), colors().veil);
         let knob = pos2(art.right() - 28.0, art.bottom() - 28.0);
         let over_knob = resp.hover_pos().is_some_and(|p| p.distance(knob) < 22.0);
         play_knob(ui, knob, if over_knob { 22.0 } else { 20.0 });
-        if resp.clicked() {
-            click = if over_knob { CardClick::Play(PlayMode::Now) } else { CardClick::Open };
+        if resp.clicked() && over_knob {
+            click = CardClick::Play(PlayMode::Now);
         }
     }
     if let Some(mode) = queue_menu(&resp) {
@@ -50,6 +52,7 @@ pub fn card(ui: &mut Ui, covers: &mut Covers, coll: &Coll) -> CardClick {
 pub fn channel_card(ui: &mut Ui, covers: &mut Covers, item: &Item) -> bool {
     let w = metrics::HOME_CARD;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, w + metrics::CARD_TEXT), Sense::click());
+    button_named(&resp, &item.title);
     let art = Rect::from_min_size(rect.min, Vec2::splat(w));
     cover(ui, covers, item.picture.as_ref(), metrics::HOME_CARD_PX, art, radius::CARD);
     if resp.hovered() {
@@ -105,6 +108,7 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
             let tab = Rect::from_min_size(pos2(x - 4.0, rect.top() + 60.0), vec2(size.x + 8.0, 28.0));
             let resp = ui.interact(tab, ui.scope_id().with(("flow-tab", label)), Sense::click());
             let on = chosen == is_genres;
+            choice_named(&resp, label, on);
             let color = if on || resp.hovered() { p.text } else { p.dim };
             painter.text(pos2(x, tab.center().y), Align2::LEFT_CENTER, label, font, color);
             if on {
@@ -122,7 +126,9 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
     let moods = if on_genres { genres } else { moods };
 
     let play = Rect::from_min_size(pos2(rect.right() - 68.0, rect.top() + 20.0), Vec2::splat(48.0));
-    let resp = ui.interact(play, ui.scope_id().with("flow-play"), Sense::click()).on_hover_text(format!("Play {name}"));
+    let resp = ui.interact(play, ui.scope_id().with("flow-play"), Sense::click());
+    button_named(&resp, &format!("Play {name}"));
+    let resp = resp.on_hover_text(format!("Play {name}"));
     let fill = if resp.hovered() { p.accent_hover() } else { p.accent_fill };
     painter.rect_filled(play, CornerRadius::same(radius::CONTROL), fill);
     icons::paint(&painter, Rect::from_center_size(play.center(), Vec2::splat(20.0)), Icon::Play, p.on_accent);
@@ -152,6 +158,7 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
     for (chip, id, label) in chips {
         let resp = ui.interact(chip, ui.scope_id().with(("flow-mood", id)), Sense::click());
         let on = playing == Some(id);
+        choice_named(&resp, &label, on);
         let (bg, fg) = match (on, resp.hovered()) {
             (true, _) => (Some(p.accent_fill), p.on_accent),
             (false, true) => (Some(p.raised), p.text),

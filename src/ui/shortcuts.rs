@@ -1,7 +1,7 @@
 //! The keyboard shortcuts, each defined once, and how they read where they're
 //! shown: ⇧⌘S on macOS, Ctrl+Shift+S on Windows and Linux.
 
-use eframe::egui::{Key, KeyboardShortcut, ModifierNames, Modifiers};
+use eframe::egui::{Event, InputState, Key, KeyboardShortcut, ModifierNames, Modifiers};
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -29,6 +29,25 @@ pub const FORWARD: KeyboardShortcut = KeyboardShortcut::new(NAV, Key::ArrowRight
 /// A page by its number key (⌘1 is Home).
 pub const fn page(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::COMMAND, key)
+}
+
+/// Whether [`page`]'s shortcut was pressed (once: it's consumed). Layouts whose
+/// number row types something else without Shift (French: `'` on 4) go by where the
+/// key is, except for the keys that zoom and those typed with Alt (AltGr).
+pub fn consume_page(input: &mut InputState, number: Key) -> bool {
+    if input.consume_shortcut(&page(number)) {
+        return true;
+    }
+    let before = input.events.len();
+    input.events.retain(|event| {
+        !matches!(event, Event::Key { key, physical_key: Some(place), pressed: true, modifiers, .. }
+            if *place == number
+                && !matches!(key, Key::Plus | Key::Minus | Key::Equals)
+                && !modifiers.shift
+                && !modifiers.alt
+                && modifiers.matches_logically(Modifiers::COMMAND))
+    });
+    input.events.len() != before
 }
 
 /// Windows' and Linux's modifier names, with keys as symbols (Ctrl+,).

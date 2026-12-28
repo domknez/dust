@@ -9,6 +9,7 @@ mod empty;
 mod grid;
 mod load_state;
 mod menu;
+mod named;
 mod nav;
 mod text;
 mod track_table;
@@ -28,6 +29,7 @@ pub use menu::{
     divider, menu_row, now_playing_menu, offer_ban, offer_crate, playlist_picker, popover_frame, queue_menu, shortcut_row, switch_row,
     track_menu,
 };
+pub use named::{all_said, button_named, choice_named, pressed_by_reader, slider_named};
 pub use nav::sidebar_item;
 pub use text::{SUBTITLE_BELOW, TITLE_ABOVE, TextLine, artist_links, text_left, text_link, track_details, two_lines};
 pub use track_table::{Columns, RowMenu, Table, column_captions, track_rows};

@@ -103,6 +103,7 @@ impl App {
                     Rect::from_min_size(pos2(tray.left() + 3.0 + i as f32 * width, tray.top() + 3.0), vec2(width, tray.height() - 6.0));
                 let resp = ui.interact(tab, ui.scope_id().with(("side-tab", i)), Sense::click());
                 let on = self.side_panel == Some(panel);
+                widgets::choice_named(&resp, label, on);
                 let color = match (on, resp.hovered()) {
                     (true, _) => p.bg,
                     (false, true) => p.text,
@@ -128,6 +129,7 @@ impl App {
     fn upcoming_row(&mut self, ui: &mut Ui, i: usize, track: &crate::model::Track, drop_at: &mut Option<usize>, acts: &mut Actions) {
         let p = colors();
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), metrics::QUEUE_ROW), Sense::click_and_drag());
+        widgets::button_named(&resp, &widgets::all_said(&[&track.title, &track.artist]));
         // Pointer anywhere in the row, also over its artist links.
         let hovered = ui.rect_contains_pointer(rect);
         if hovered || self.queue_drag == Some(i) {
@@ -201,6 +203,7 @@ fn text_button(ui: &Ui, at: egui::Pos2, label: &str, icon: Option<Icon>, right: 
     let left = if right { at.x - width } else { at.x };
     let rect = Rect::from_min_size(pos2(left - 4.0, at.y - 11.0), vec2(width + 8.0, 22.0));
     let resp = ui.interact(rect, ui.scope_id().with(("text-button", label)), Sense::click());
+    widgets::button_named(&resp, label);
     let color = if resp.hovered() { p.text } else { p.dim };
     if let Some(icon) = icon {
         icons::paint(ui.painter(), Rect::from_center_size(pos2(left + 5.0, at.y), Vec2::splat(10.0)), icon, color);

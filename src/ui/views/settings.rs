@@ -59,7 +59,7 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 7] =
+    pub(in crate::ui) const ALL: [Section; 7] =
         [Section::General, Section::Account, Section::Sound, Section::Features, Section::Devices, Section::Sync, Section::About];
 
     fn label(self) -> &'static str {
@@ -806,6 +806,7 @@ impl App {
             for accent in Accent::ALL {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
                 let picked = self.prefs.accent == accent;
+                widgets::choice_named(&resp, accent.label(), picked);
                 let center = rect.center();
                 if picked || resp.hovered() {
                     let ring = if picked { p.text } else { p.border };
@@ -898,6 +899,7 @@ fn action_row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, button: &str) -> 
 fn link_row(ui: &mut Ui, icon: Icon, title: &str, shown: &str, url: &str) {
     let p = colors();
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, title));
     let resp = resp.on_hover_text(url).on_hover_cursor(egui::CursorIcon::PointingHand);
     let painter = ui.painter();
     if resp.hovered() {
@@ -974,7 +976,8 @@ fn slider_row(ui: &mut Ui, label: &str, value_text: &str, value: &mut f32) -> eg
         ui.spacing_mut().item_spacing.x = 0.0;
         let (name, _) = ui.allocate_exact_size(vec2(LABEL, 30.0), Sense::hover());
         widgets::text_left(ui.painter(), pos2(name.left() + 4.0, name.center().y), label, ty::BODY, p.text, LABEL - 8.0);
-        let resp = widgets::thin_slider(ui, value, (ui.available_width() - VALUE).max(80.0), true, false);
+        let mut resp = widgets::thin_slider(ui, value, (ui.available_width() - VALUE).max(80.0), true, false);
+        widgets::slider_named(ui, &mut resp, label, value_text, value);
         let (shown, _) = ui.allocate_exact_size(vec2(VALUE, 30.0), Sense::hover());
         ui.painter().text(pos2(shown.right() - 4.0, shown.center().y), egui::Align2::RIGHT_CENTER, value_text, ty::META.font(), p.dim);
         resp

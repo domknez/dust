@@ -115,6 +115,7 @@ impl App {
                     continue;
                 }
                 let selected = self.crates.view.selected.as_ref() == Some(&entry.id);
+                widgets::choice_named(&resp, &widgets::all_said(&[entry.title(), entry.by()]), selected);
                 if selected || resp.hovered() {
                     let fill = if selected { p.raised } else { p.hover };
                     ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), fill);

@@ -275,6 +275,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, command) in hits.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+                    widgets::button_named(&resp, &command.label);
                     let picked = i == palette.picked;
                     if picked || resp.hovered() {
                         let fill = if picked { p.raised } else { p.hover };

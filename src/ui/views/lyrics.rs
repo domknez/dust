@@ -7,7 +7,7 @@ use crate::player::{Cmd, State, Status};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::load::Load;
-use crate::ui::style::{colors, typography as ty};
+use crate::ui::style::{colors, eased, typography as ty};
 use crate::ui::widgets::text_left;
 
 use eframe::egui::{self, Key, RichText, Sense, Ui, vec2};
@@ -141,7 +141,8 @@ fn synced(ui: &mut Ui, st: &Status, lyrics: &Lyrics, style: &LyricStyle, scrolle
             }
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             if now && *scrolled_to != Some(i) {
-                resp.scroll_to_me_animation(Some(egui::Align::Center), egui::style::ScrollAnimation::duration(0.3));
+                let glide = egui::style::ScrollAnimation::duration(eased(ui.ctx(), 0.3));
+                resp.scroll_to_me_animation(Some(egui::Align::Center), glide);
                 *scrolled_to = Some(i);
             }
         }

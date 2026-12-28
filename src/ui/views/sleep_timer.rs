@@ -148,6 +148,7 @@ fn sleep_panel(ui: &mut Ui, sleep: Option<Sleep>, choice: Option<SleepChoice>) -
     for (rect, this, label) in cells {
         let resp = ui.interact(rect, ui.scope_id().with(("sleep-choice", label.as_str())), Sense::click());
         let on = choice == Some(this);
+        widgets::choice_named(&resp, &label, on);
         let (bg, fg) = match (on, resp.hovered()) {
             (true, _) => (p.accent_fill, p.on_accent),
             (false, true) => (p.pressed, p.text),
@@ -163,6 +164,7 @@ fn sleep_panel(ui: &mut Ui, sleep: Option<Sleep>, choice: Option<SleepChoice>) -
     if sleep.is_some() {
         ui.add_space(10.0);
         let (off, resp) = ui.allocate_exact_size(vec2(full_width, CHOICE_HEIGHT), Sense::click());
+        widgets::button_named(&resp, "Turn off timer");
         let corner = CornerRadius::same(radius::CONTROL);
         if resp.hovered() {
             ui.painter().rect_filled(off, corner, p.raised);
@@ -196,6 +198,7 @@ fn sleep_chip(ui: &mut Ui, label: &str) -> egui::Response {
     let p = colors();
     let text = ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), p.accent).size().x;
     let (rect, resp) = ui.allocate_exact_size(vec2(text + 30.0, 30.0), Sense::click());
+    widgets::button_named(&resp, &format!("Sleep timer: {label}"));
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
     }
