@@ -183,7 +183,7 @@ impl App {
                 }
                 Dialog::Rename { playlist, title } => {
                     ui.label(RichText::new("Rename playlist").font(ty::SECTION_TITLE.font()).color(p.text));
-                    let field = ui.add(egui::TextEdit::singleline(title).desired_width(f32::INFINITY));
+                    let field = ui.add(egui::TextEdit::singleline(title).desired_width(f32::INFINITY)).accessible_name("Name");
                     field.request_focus();
                     ui.horizontal(|ui| {
                         let changed = !title.trim().is_empty() && title.trim() != playlist.title;

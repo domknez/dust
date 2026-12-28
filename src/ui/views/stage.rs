@@ -12,7 +12,7 @@ use crate::ui::format::mmss;
 use crate::ui::shortcuts;
 use crate::ui::state::Coll;
 use crate::ui::style::icons::{self, Icon};
-use crate::ui::style::{colors, metrics, typography as ty};
+use crate::ui::style::{colors, eased, metrics, typography as ty};
 use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Ui, UiBuilder, Vec2, ViewportCommand, pos2, vec2};
 use std::time::{Duration, Instant};
@@ -230,7 +230,7 @@ impl App {
         if !resting {
             ui.ctx().request_repaint_after(IDLE.saturating_sub(stage.moved_at.elapsed()));
         }
-        ui.ctx().animate_bool_with_time(egui::Id::unique("stage-controls"), !resting, 0.4)
+        ui.ctx().animate_bool_with_time(egui::Id::unique("stage-controls"), !resting, eased(ui.ctx(), 0.4))
     }
 
     /// × in the top right corner.
@@ -252,6 +252,7 @@ impl App {
 /// `target`, eased into from the colour before (a new track's cover).
 fn animated(ctx: &egui::Context, target: Color32) -> Color32 {
     let id = egui::Id::unique("stage-background");
-    let [r, g, b] = [0, 1, 2].map(|i| ctx.animate_value_with_time(id.with(i), f32::from(target[i]), 0.8).round() as u8);
+    let time = eased(ctx, 0.8);
+    let [r, g, b] = [0, 1, 2].map(|i| ctx.animate_value_with_time(id.with(i), f32::from(target[i]), time).round() as u8);
     Color32::from_rgb(r, g, b)
 }

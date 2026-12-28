@@ -4,7 +4,8 @@
 //! [`Selection`]). Only the rows asked for are drawn, so a long list stays cheap.
 //! Rows report what was clicked as [`Action`]s.
 
-use super::{MenuTarget, Playlists, TrackMenu, artist_links, cover, equalizer, heart_at, queue_menu, text_left, text_link, track_menu};
+use super::{MenuTarget, Playlists, TrackMenu, all_said, artist_links, button_named, cover, equalizer, heart_at, pressed_by_reader};
+use super::{queue_menu, text_left, text_link, track_menu};
 use crate::model::{Likeable, Track, TrackId};
 use crate::player::Cmd;
 use crate::ui::action::{Action, Actions};
@@ -143,6 +144,7 @@ fn track_row(
     let (playing_id, playing) = table.now;
     let liked = (table.liked)(&track.id);
     let resp = ui.interact(rect, ui.scope_id().with(("row", i)), Sense::click());
+    button_named(&resp, &all_said(&[&track.title, &track.artist]));
     let current = playing_id == Some(&track.id);
     // Pointer anywhere in the row, including over its own heart and links: asking
     // `hovered()` would flip to false over the heart and make it flicker.
@@ -228,11 +230,13 @@ fn track_row(
         acts.push(Action::ToggleLike(Likeable::Track(track.id.clone())));
     }
 
-    // Double-click a row, or click its number, to play from there.
+    // Double-click a row, or click its number, to play from there (or press it with
+    // a screen reader, which has no pointer to do either).
     let number_edge = columns.art.map_or(columns.title, |(x, _)| x);
     let clicked_number = resp.clicked() && resp.interact_pointer_pos().is_some_and(|pt| pt.x < number_edge);
-    if available && (resp.double_clicked() || clicked_number) {
-        if current && clicked_number {
+    let pressed = clicked_number || pressed_by_reader(ui, &resp);
+    if available && (resp.double_clicked() || pressed) {
+        if current && pressed {
             acts.push(Action::Player(Cmd::Toggle));
         } else {
             acts.push(Action::PlayFrom { tracks: table.tracks.to_vec(), index: i, shuffle: false });
@@ -241,7 +245,7 @@ fn track_row(
     // A click elsewhere in the row picks it; a right-click outside what's picked
     // picks just that row, so the menu is about the row under the pointer.
     if let Some(selection) = selection.as_deref_mut() {
-        if resp.clicked() && !(available && clicked_number) {
+        if resp.clicked() && !(available && pressed) {
             selection.click(i, ui.input(|input| input.modifiers));
         }
         if resp.secondary_clicked() && !selection.contains(i) {

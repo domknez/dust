@@ -9,6 +9,9 @@
 //! - [`now_playing`]: media keys and the OS "Now Playing" widget; [`notify`]: a
 //!   notification for each new track while dust is in the background; [`taskbar`]:
 //!   previous, play/pause and next under the window's taskbar thumbnail (Windows)
+//! - [`menu_bar`]: the menus at the top of the screen (macOS)
+//! - [`appkit`]: what dust asks of macOS itself; [`opened`]: files and links opened
+//!   with dust (macOS)
 //! - [`updates`]: background update checks and installs
 //! - [`sources`]: the logged-in music sources: connecting, switching, the account menu's rows
 //! - [`library`]: the source's playlists, likes and lists; [`browse`]: the page on screen
@@ -27,6 +30,7 @@
 mod action;
 pub(crate) mod alarm;
 mod app;
+mod appkit;
 mod bans;
 mod browse;
 mod covers;
@@ -42,8 +46,14 @@ mod library;
 mod likes;
 mod load;
 mod local_files;
+// The menus are only up on macOS; tested everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod menu_bar;
 mod notify;
 mod now_playing;
+// Files and links are only opened with dust on macOS; tested everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod opened;
 mod palette;
 mod playlist_edit;
 mod playlist_file;
@@ -69,6 +79,7 @@ mod tray;
 mod updates;
 mod views;
 mod widgets;
+mod window;
 
 use app::App;
 use eframe::egui;
@@ -81,14 +92,18 @@ pub use style::{Accent, Appearance};
 pub fn run() -> eframe::Result {
     crate::log::to_file();
     log_info!("dust {} starting ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    // As an app on macOS, dust has its icon from there, sharp at every size. An empty
+    // one leaves it be; a bare binary has none.
+    let icon = if cfg!(target_os = "macos") && notify::available() { egui::IconData::default() } else { crate::icon::window_icon() };
     let viewport = egui::ViewportBuilder::default()
         .with_title("dust")
         .with_inner_size(metrics::WINDOW_SIZE)
         .with_min_inner_size(metrics::MIN_WINDOW_SIZE)
-        .with_icon(std::sync::Arc::new(crate::icon::window_icon()));
+        .with_icon(std::sync::Arc::new(icon));
     // Content under a transparent title bar, traffic lights floating over the sidebar.
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_title_shown(false).with_titlebar_shown(false);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    appkit::accept_opened();
     eframe::run_native("dust", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

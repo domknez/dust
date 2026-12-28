@@ -25,6 +25,7 @@ impl App {
             let width = galley.size().x + 16.0;
             let area = Rect::from_min_size(pos2(row.right() - 4.0 - width, row.top()), vec2(width, row.height()));
             let resp = ui.interact(area, ui.scope_id().with("crate-play-new"), Sense::click());
+            widgets::button_named(&resp, label);
             let color = if resp.hovered() { p.accent } else { p.dim };
             let icon = Rect::from_center_size(pos2(area.left() + 5.0, row.center().y), Vec2::splat(9.0));
             icons::paint(ui.painter(), icon, Icon::Play, color);
@@ -48,6 +49,7 @@ impl App {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
+                widgets::button_named(&resp, &widgets::all_said(&[entry.title(), entry.by()]));
                 let hovered = ui.rect_contains_pointer(rect);
                 if hovered {
                     ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
@@ -105,6 +107,7 @@ impl App {
             width,
         );
         let line = track.map_or_else(|| "Nothing playing".to_string(), |t| format!("{} · {}", t.title, t.artist));
+        widgets::button_named(&resp, &widgets::all_said(&[title, &line]));
         text_left(ui.painter(), pos2(x, rect.center().y + widgets::SUBTITLE_BELOW), &line, ty::SMALL, p.dim, width);
         ui.painter().text(
             pos2(rect.right() - 12.0, rect.center().y),

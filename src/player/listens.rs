@@ -54,6 +54,11 @@ impl ListenTracker {
         self.current = Some(Current { source, listen, heard: Duration::ZERO, track_secs, seeked: false, track: track.clone(), flow });
     }
 
+    /// A listen is under way.
+    pub fn counting(&self) -> bool {
+        self.current.is_some()
+    }
+
     /// Audio played for `elapsed`.
     pub fn heard(&mut self, elapsed: Duration) {
         if let Some(c) = self.current.as_mut() {

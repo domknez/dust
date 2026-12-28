@@ -43,6 +43,7 @@ fn playlist_card(ui: &mut Ui, covers: &mut Covers, playlist: &Playlist, acts: &m
     let p = colors();
     let card = metrics::GRID_CARD;
     let (rect, resp) = ui.allocate_exact_size(vec2(card, card + 54.0), Sense::click());
+    widgets::button_named(&resp, &playlist.title);
     let art = Rect::from_min_size(rect.min, Vec2::splat(card));
     widgets::cover(ui, covers, playlist.picture.as_ref(), metrics::GRID_CARD_PX, art, radius::CARD);
     if resp.hovered() {

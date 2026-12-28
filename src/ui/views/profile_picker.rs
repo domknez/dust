@@ -5,7 +5,7 @@ use super::sidebar::avatar;
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::style::{colors, radius, typography as ty};
-use crate::ui::widgets::text_left;
+use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, CornerRadius, RichText, Sense, Ui, Vec2, pos2, vec2};
 
 const ROW_WIDTH: f32 = 320.0;
@@ -39,6 +39,7 @@ impl App {
                         ui.painter().rect_filled(rect, corner, p.raised);
                     }
                     let selected = current == Some(profile.id);
+                    widgets::choice_named(&resp, &profile.name, selected);
                     if selected {
                         ui.painter().rect_stroke(rect, corner, egui::Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);
                     }

@@ -41,6 +41,12 @@ const FIRST_RETRIES: [Duration; 3] = [Duration::from_millis(300), Duration::from
 /// well over 15 s (seen: *No route to host* for a minute and more), and playing
 /// on in the room the listener isn't in is worse than a pause.
 const RECONNECT_FOR: Duration = Duration::from_secs(60);
+/// How often a track the network kept from opening is tried again, and for how long
+/// before playback stops there.
+const RETRY_EVERY: Duration = Duration::from_secs(3);
+const RETRY_FOR: Duration = Duration::from_secs(60);
+/// How often to look whether it opened.
+const RETRY_POLL: Duration = Duration::from_millis(100);
 /// "Previous" restarts the track instead when past this point (seconds).
 const RESTART_THRESHOLD: f64 = 3.0;
 /// Consecutive unplayable tracks skipped before giving up.
@@ -105,6 +111,16 @@ struct Reconnect {
     position: f64,
 }
 
+/// The current track, waiting for the network to come back (at
+/// [`Engine::restored_at`]).
+struct Retry {
+    since: Instant,
+    /// When to try next.
+    next: Instant,
+    /// A try under way, off the player thread so commands still count.
+    opening: Option<Receiver<preload::Opened>>,
+}
+
 pub struct Engine {
     rx: Receiver<Cmd>,
     status: Arc<Mutex<Status>>,
@@ -136,9 +152,11 @@ pub struct Engine {
     pending_end: f64,
     last_publish: Instant,
     alive: bool,
-    /// The current track waiting for play (a restored queue, or one stopped by a
-    /// network error): the position to start it at.
+    /// The current track waiting for play (a restored queue, or one stopped by an
+    /// error) or for the network: the position to start it at.
     restored_at: Option<f64>,
+    /// The network dropped: the current track is tried again until it opens.
+    retry: Option<Retry>,
     /// Where the stream last broke off mid-track and was opened again: breaking off
     /// there once more stops playback instead of retrying forever.
     broken_at: Option<f64>,
@@ -199,6 +217,7 @@ impl Engine {
             last_publish: Instant::now(),
             alive: true,
             restored_at: None,
+            retry: None,
             broken_at: None,
             on_air: None,
             last_handed: None,
@@ -230,14 +249,16 @@ impl Engine {
             }
             tick = now;
             self.recover_output();
+            self.retry_open();
             if self.sleep_due() {
                 self.publish(true);
             }
             let busy = self.playing && self.stream.is_some() && self.reconnect.is_none();
             was_playing = busy;
-            if self.reconnect.is_some() {
-                // Waiting for the output to come back: commands still count.
-                match self.rx.recv_timeout(self.recover_gap()) {
+            if self.reconnect.is_some() || self.retry.is_some() {
+                // Waiting for the output or the network to come back: commands still count.
+                let gap = if self.retry.is_some() { RETRY_POLL } else { self.recover_gap() };
+                match self.rx.recv_timeout(gap) {
                     Ok(cmd) => self.handle(cmd),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -327,7 +348,7 @@ impl Engine {
             Cmd::GuestPick(track) => {
                 // At the end of the queue (or with none), the music had stopped:
                 // the pick plays.
-                let idle = self.stream.is_none() && !self.queue.has_next();
+                let idle = self.stream.is_none() && self.retry.is_none() && !self.queue.has_next();
                 if let Some(at) = self.queue.add_guest(*track)
                     && idle
                     && self.queue.jump_to(at)
@@ -373,11 +394,22 @@ impl Engine {
             self.start_track(0.0);
         } else {
             self.queue.flow = None;
+            // The track waiting for the network went with the queue.
+            if self.retry.is_some() {
+                self.stop();
+                self.restored_at = None;
+            }
         }
     }
 
     fn toggle(&mut self) {
-        if self.stream.is_none() {
+        if self.retry.is_some() {
+            log_debug!("pause: not waiting for the network any more");
+            self.halt(self.restored_at.unwrap_or(0.0));
+            if let Some(s) = self.sink.as_mut() {
+                s.pause();
+            }
+        } else if self.stream.is_none() {
             if !self.queue.is_empty() {
                 let at = self.restored_at.unwrap_or(0.0);
                 self.start_track(at);
@@ -556,11 +588,12 @@ impl Engine {
     }
 
     /// (Re)start the current queue entry at `at` seconds, skipping unplayable tracks.
-    /// A network problem stops at the track instead (see [`Engine::halt`]).
+    /// A network problem waits at the track instead (see [`Engine::hold`]).
     fn start_track(&mut self, at: f64) {
         // The track playing, started over: from where asked, not where it was left.
         let again = self.stream.as_ref().map(|s| s.song_id());
         self.restored_at = None;
+        self.retry = None;
         // The new track replaces both: the old one's rest is flushed, and the one
         // switched to (if any) was never heard.
         self.handoff = None;
@@ -590,9 +623,8 @@ impl Engine {
                     self.begin(stream, &track);
                     return;
                 }
-                Err(OpenError::Transient(e)) => {
-                    self.error(format!("{} – {}: {e}", track.artist, track.title));
-                    self.halt(at);
+                Err(e @ (OpenError::Transient(_) | OpenError::Blocked(_))) => {
+                    self.hold(&e, at);
                     return;
                 }
                 Err(OpenError::Unavailable(e)) => {
@@ -630,10 +662,7 @@ impl Engine {
         let at = self.start_of(&track, 0.0, again.as_ref());
         match self.open(&track, at) {
             Ok(stream) => self.begin(stream, &track),
-            Err(OpenError::Transient(e)) => {
-                self.error(format!("{} – {}: {e}", track.artist, track.title));
-                self.halt(at);
-            }
+            Err(e @ (OpenError::Transient(_) | OpenError::Blocked(_))) => self.hold(&e, at),
             Err(OpenError::Unavailable(e)) => {
                 self.error(format!("{} – {}: {e}", track.artist, track.title));
                 self.start_track(0.0);
@@ -641,16 +670,87 @@ impl Engine {
         }
     }
 
-    /// Opening the current track failed for a reason that isn't the track's (no
-    /// network): stop there, with the track waiting at `at` so play tries again,
-    /// rather than skipping tracks that would fail the same way.
+    /// Opening the current track failed for a reason that isn't the track's, so
+    /// others would fail the same way: with the network gone, wait for it at `at`
+    /// (see [`Engine::retry_open`]); otherwise, or when paused, stop there.
+    fn hold(&mut self, why: &OpenError, at: f64) {
+        self.track_error(why);
+        if !self.playing || !matches!(why, OpenError::Transient(_)) {
+            self.halt(at);
+            return;
+        }
+        // The listen stays open: the track goes on once it opens.
+        self.end_handoff();
+        self.preload = None;
+        self.outgoing = None;
+        self.stream = None;
+        self.restored_at = Some(at);
+        let now = Instant::now();
+        self.retry = Some(Retry { since: now, next: now + RETRY_EVERY, opening: None });
+    }
+
+    /// Stop at the current track, waiting at `at` for play to try again.
     fn halt(&mut self, at: f64) {
         self.stop();
         self.restored_at = Some(at);
     }
 
+    /// Waiting for the network: try the track again when it's time, and play on from
+    /// where it was once it opens. Given up after [`RETRY_FOR`].
+    fn retry_open(&mut self) {
+        let at = self.restored_at.unwrap_or(0.0);
+        let Some(retry) = self.retry.as_mut() else { return };
+        let Some(rx) = &retry.opening else {
+            if Instant::now() >= retry.next
+                && let (Some(library), Some(track)) = (self.library.clone(), self.queue.current())
+            {
+                retry.opening = Some(preload::open_on_worker(&self.spawn, library, track, self.quality, at));
+            }
+            return;
+        };
+        let opened = match rx.try_recv() {
+            Ok(opened) => opened,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(OpenError::Transient("the track couldn't be opened".into())),
+        };
+        match opened {
+            Ok(stream) => self.play_on(stream, at),
+            Err(OpenError::Transient(_)) if retry.since.elapsed() < RETRY_FOR => {
+                retry.opening = None;
+                retry.next = Instant::now() + RETRY_EVERY;
+                return;
+            }
+            Err(e @ (OpenError::Transient(_) | OpenError::Blocked(_))) => {
+                self.track_error(e);
+                self.halt(at);
+            }
+            // The track's own problem after all: skipped the usual way.
+            Err(OpenError::Unavailable(_)) => self.start_track(at),
+        }
+        self.publish(true);
+    }
+
+    /// The network is back and the current track open again at `at`: play it, behind
+    /// what the sink may still have of it.
+    fn play_on(&mut self, stream: Box<dyn Playback>, at: f64) {
+        let Some(track) = self.queue.current().cloned() else { return self.stop() };
+        self.retry = None;
+        self.restored_at = None;
+        lock(&self.status).error = None;
+        // The output lost meanwhile too (an AirPlay speaker on the same Wi-Fi): given
+        // its time to come back, rather than playing on this computer right away.
+        if self.sink.is_none() {
+            let lost = Reconnect { since: Instant::now(), tries: 0, position: at };
+            self.reconnect.get_or_insert(lost).position = at;
+        }
+        // Breaking off at the same place once more still stops there.
+        let broken_at = self.broken_at.filter(|b| *b == at);
+        self.begin(stream, &track);
+        self.broken_at = broken_at;
+    }
+
     fn open(&self, track: &Track, at: f64) -> Result<Box<dyn Playback>, OpenError> {
-        let library = self.library.as_ref().ok_or_else(|| OpenError::Transient("Not logged in".into()))?;
+        let library = self.library.as_ref().ok_or_else(|| OpenError::Blocked("Not logged in".into()))?;
         let started = Instant::now();
         let opened = library.open(track, self.quality, at);
         preload::log_opened(track, at, started, &opened);
@@ -687,6 +787,10 @@ impl Engine {
         // reports (Deezer's history and Flow, a server's play counts, Last.fm) are
         // for songs only.
         let Some(stream) = self.stream.as_ref().filter(|_| track.is_song()) else { return };
+        // Back after a network drop: the same listen goes on.
+        if self.listens.counting() {
+            return;
+        }
         let Some(source) = self.source.clone() else { return };
         let flow = self.queue.flow.clone();
         self.listens.start(self.library.as_deref(), source, stream.song_id(), stream.format(), track, flow);
@@ -893,7 +997,7 @@ impl Engine {
                 false
             }
             Tick::Due { restore } => {
-                if self.playing && self.stream.is_some() {
+                if self.playing && (self.stream.is_some() || self.retry.is_some()) {
                     log_info!("sleep timer: pausing");
                     self.toggle();
                 }
@@ -962,6 +1066,7 @@ impl Engine {
         self.finish_listen();
         self.finish_on_air();
         self.stream = None;
+        self.retry = None;
         self.playing = false;
     }
 
@@ -970,11 +1075,16 @@ impl Engine {
         if self.queue.current().is_some_and(Track::is_radio) {
             return;
         }
-        // Restored and not started yet: just move where play will begin.
+        // Restored and not started yet, or waiting for the network: just move where
+        // play will begin.
         if self.stream.is_none()
             && let Some(at) = self.restored_at.as_mut()
         {
             *at = t.max(0.0);
+            if let Some(retry) = self.retry.as_mut() {
+                retry.opening = None; // opened where it was before
+                self.listens.seeked();
+            }
             return;
         }
         // A seek lands in the track switched to, so its listen is the one that counts it.
@@ -1002,9 +1112,8 @@ impl Engine {
         if stream.needs_reopen_for(t) {
             match stream.reopen(t) {
                 Ok(reopened) => self.stream = Some(reopened),
-                Err(OpenError::Transient(e)) => {
-                    self.track_error(e);
-                    self.halt(t);
+                Err(e @ (OpenError::Transient(_) | OpenError::Blocked(_))) => {
+                    self.hold(&e, t);
                     return;
                 }
                 Err(OpenError::Unavailable(_)) => {
@@ -1077,8 +1186,9 @@ impl Engine {
     }
 
     /// The stream broke off mid-track: open it again where the audio handed to the
-    /// sink ends, so it plays on without a gap. Breaking off at the same place again
-    /// (or not opening) stops there, with play trying again from it.
+    /// sink ends, so it plays on without a gap. With no network to open it over, wait
+    /// for it (see [`Engine::hold`]); breaking off at the same place again stops
+    /// there, with play trying again from it.
     fn resume_broken(&mut self, why: OpenError) {
         let Some(stream) = self.stream.as_ref() else { return };
         let at = stream.written();
@@ -1091,10 +1201,7 @@ impl Engine {
         self.broken_at = Some(at);
         match stream.reopen(at) {
             Ok(reopened) => self.stream = Some(reopened),
-            Err(OpenError::Transient(e)) => {
-                self.track_error(e);
-                self.halt(at);
-            }
+            Err(e @ (OpenError::Transient(_) | OpenError::Blocked(_))) => self.hold(&e, at),
             // The stream's URL may have expired; resolve it again, still minding
             // where it broke off (the fresh stream may break there too).
             Err(OpenError::Unavailable(_)) => {
@@ -1441,6 +1548,9 @@ mod tests {
         }
 
         fn flow(&self, _: Option<&str>) -> Result<Vec<Track>, crate::model::Error> {
+            if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(crate::deezer::SERVICE.network("offline"));
+            }
             let mut next = self.next_flow_id.lock().unwrap();
             let batch = (0..3).map(|i| track(100 + *next + i, 2)).collect();
             *next += 3;
@@ -1463,6 +1573,8 @@ mod tests {
         /// Every time, and opening it again where it broke off fails as an
         /// expired address does, so the track is opened afresh.
         Expired,
+        /// Opening it again finds no network.
+        Offline,
     }
 
     struct FakePlayback {
@@ -1511,6 +1623,9 @@ mod tests {
         fn reopen(&self, at: f64) -> Result<Box<dyn Playback>, OpenError> {
             if self.breaks.is_some_and(|(_, how)| how == Breaks::Expired) {
                 return Err(OpenError::Unavailable("link expired".into()));
+            }
+            if self.breaks.is_some_and(|(_, how)| how == Breaks::Offline) {
+                return Err(OpenError::Transient("offline".into()));
             }
             let breaks = self.breaks.filter(|(_, how)| *how == Breaks::Always);
             Ok(Box::new(FakePlayback { id: self.id.clone(), secs: self.secs, written: at, done: false, breaks, live: self.live.clone() }))
@@ -1667,6 +1782,20 @@ mod tests {
         assert!(!e.playing, "stopped when it ended");
     }
 
+    fn speaker() -> Output {
+        Output::AirPlay(crate::output::airplay::Device {
+            id: "office".into(),
+            name: "Office".into(),
+            addrs: Vec::new(),
+            supported: true,
+            password: false,
+            auth_setup: false,
+            ap2: true,
+            ptp: true,
+            model: String::new(),
+        })
+    }
+
     /// A sink that stops working when `broken` is set; counts how many were made.
     struct FlakySink(Arc<std::sync::atomic::AtomicBool>);
 
@@ -1752,17 +1881,7 @@ mod tests {
         });
         let mut e = with_outputs(rx, status, 0.5, factory);
         e.library = Some(Arc::new(FakeLibrary::default()));
-        let speaker = Output::AirPlay(crate::output::airplay::Device {
-            id: "office".into(),
-            name: "Office".into(),
-            addrs: Vec::new(),
-            supported: true,
-            password: false,
-            auth_setup: false,
-            ap2: true,
-            ptp: true,
-            model: String::new(),
-        });
+        let speaker = speaker();
         e.handle(Cmd::Output(speaker.clone()));
         e.handle(Cmd::Play(vec![track(1, 60)], 0));
         assert_eq!(tries.load(Ordering::Relaxed), 1);
@@ -2168,15 +2287,124 @@ mod tests {
         let (mut e, library, _tx) = engine(offline);
         e.handle(Cmd::Play(vec![track(1, 2), track(2, 2)], 0));
         assert_eq!((now_playing(&e), e.queue.index()), (None, 0), "stayed on the first track");
-        assert!(!e.playing);
         assert!(e.status.lock().unwrap().error.as_deref().is_some_and(|m| m.contains("offline")));
+        assert_eq!(e.status.lock().unwrap().state, State::Loading, "waits for the network");
+        e.handle(Cmd::Toggle);
+        assert!(!e.playing);
         assert_eq!(e.status.lock().unwrap().state, State::Paused, "waits for play");
+        library.offline.store(false, std::sync::atomic::Ordering::Relaxed);
+        try_again(&mut e);
+        assert_eq!(now_playing(&e), None, "paused: doesn't start by itself");
 
         // Back online: play tries the same track again.
-        library.offline.store(false, std::sync::atomic::Ordering::Relaxed);
         e.handle(Cmd::Toggle);
         assert_eq!(now_playing(&e), Some(1));
         assert!(e.status.lock().unwrap().error.is_none());
+    }
+
+    /// Have a track waiting for the network tried again now.
+    fn try_again(e: &mut Engine) {
+        if let Some(retry) = e.retry.as_mut() {
+            retry.next = Instant::now();
+        }
+        e.retry_open(); // starts the try
+        e.retry_open(); // sees how it went
+    }
+
+    #[test]
+    fn a_network_drop_mid_track_plays_on_once_it_is_back() {
+        use std::sync::atomic::Ordering;
+        let (mut e, library, _tx) = engine(FakeLibrary { breaks: Some((1, 2.0, Breaks::Offline)), ..Default::default() });
+        e.handle(Cmd::Play(vec![track(1, 60), track(2, 60)], 0));
+        e.listens.heard(Duration::from_secs(2));
+        library.offline.store(true, Ordering::Relaxed);
+        play_out(&mut e);
+        try_again(&mut e);
+        e.publish(false);
+        let shown = |e: &Engine| {
+            let st = lock(&e.status);
+            (st.state, st.position, st.error.is_some())
+        };
+        assert_eq!(shown(&e), (State::Loading, 2.0, true), "still waiting there");
+        assert!(library.listens.lock().unwrap().is_empty(), "the listen isn't over");
+
+        library.offline.store(false, Ordering::Relaxed);
+        try_again(&mut e);
+        assert_eq!(e.stream.as_ref().map(|s| (n(&s.song_id()), s.written())), Some((1, 2.0)));
+        assert_eq!(shown(&e), (State::Playing, 2.0, false));
+        e.listens.heard(Duration::from_secs(58));
+        e.handle(Cmd::Next);
+        let listens = library.listens.lock().unwrap();
+        assert_eq!(listens.iter().map(|l| (n(&l.song_id), l.listened_secs, l.skipped)).collect::<Vec<_>>(), [(1, 60, false)], "one listen");
+    }
+
+    #[test]
+    fn a_track_breaking_off_there_again_after_the_wait_stops() {
+        let (mut e, _library, _tx) = engine(FakeLibrary { breaks: Some((1, 2.0, Breaks::Offline)), ..Default::default() });
+        e.handle(Cmd::Play(vec![track(1, 60)], 0));
+        play_out(&mut e);
+        try_again(&mut e);
+        assert_eq!(now_playing(&e), Some(1));
+        play_out(&mut e);
+        assert!(e.retry.is_none() && !e.playing, "not over and over");
+        assert_eq!(e.restored_at, Some(2.0));
+    }
+
+    #[test]
+    fn waiting_for_the_network_ends() {
+        use std::sync::atomic::Ordering;
+        let offline = || engine(FakeLibrary { offline: true.into(), ..Default::default() });
+        // Too long.
+        let (mut e, _library, _tx) = offline();
+        e.handle(Cmd::Play(vec![track(1, 5), track(2, 5)], 0));
+        e.retry.as_mut().unwrap().since = Instant::now().checked_sub(RETRY_FOR).unwrap();
+        try_again(&mut e);
+        assert_eq!((e.status.lock().unwrap().state, e.restored_at), (State::Paused, Some(0.0)));
+        assert!(e.retry.is_none());
+
+        // Another track picked.
+        let (mut e, library, _tx) = offline();
+        e.handle(Cmd::Play(vec![track(1, 5), track(2, 5)], 0));
+        library.offline.store(false, Ordering::Relaxed);
+        e.handle(Cmd::Next);
+        assert_eq!(now_playing(&e), Some(2));
+        assert!(e.retry.is_none());
+
+        // Seeked: opens there.
+        let (mut e, library, _tx) = offline();
+        e.handle(Cmd::Play(vec![track(1, 60)], 0));
+        e.handle(Cmd::Seek(20.0));
+        library.offline.store(false, Ordering::Relaxed);
+        try_again(&mut e);
+        assert_eq!(e.stream.as_ref().map(|s| s.written()), Some(20.0));
+
+        // Flow asked for instead, which can't be fetched either: nothing left to play.
+        let (mut e, _library, _tx) = offline();
+        e.handle(Cmd::Play(vec![track(1, 5)], 0));
+        e.handle(Cmd::PlayFlow(None));
+        assert!(e.retry.is_none());
+        assert_eq!(e.status.lock().unwrap().state, State::Stopped);
+
+        // Logged out: nothing to wait for.
+        let (mut e, _library, _tx) = engine(FakeLibrary::default());
+        e.library = None;
+        e.handle(Cmd::Play(vec![track(1, 5)], 0));
+        assert!(e.retry.is_none() && !e.playing);
+    }
+
+    #[test]
+    fn a_speaker_lost_with_the_network_is_waited_for_too() {
+        use std::sync::atomic::Ordering;
+        let (mut e, library, _tx) = engine(FakeLibrary { offline: true.into(), ..Default::default() });
+        e.handle(Cmd::Play(vec![track(1, 60)], 0));
+        e.output = speaker();
+        e.sink = None;
+        library.offline.store(false, Ordering::Relaxed);
+        try_again(&mut e);
+        assert!(e.reconnect.is_some() && e.output != Output::Local, "not on this computer meanwhile");
+        e.recover_output();
+        assert!(e.sink.is_some() && e.reconnect.is_none());
+        assert_eq!(now_playing(&e), Some(1));
     }
 
     #[test]

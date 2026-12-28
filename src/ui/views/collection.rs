@@ -396,6 +396,7 @@ pub(super) fn header_band(painter: &egui::Painter, band: Rect) {
 fn heart_square(ui: &mut Ui, liked: bool) -> egui::Response {
     let p = colors();
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(widgets::PILL_HEIGHT), Sense::click());
+    widgets::button_named(&resp, "");
     let corner = CornerRadius::same(radius::CONTROL);
     if resp.hovered() {
         ui.painter().rect_filled(rect, corner, p.raised);
@@ -416,6 +417,7 @@ fn more_releases(ui: &mut Ui, covers: &mut Covers, column: Rect, caption: &str, 
         let rect =
             Rect::from_min_size(pos2(column.left(), column.top() + 28.0 + k as f32 * MORE_ROW), vec2(column.width(), MORE_ROW - 4.0));
         let resp = ui.interact(rect, ui.scope_id().with(("more-by", k)), Sense::click());
+        widgets::button_named(&resp, &widgets::all_said(&[&item.title, &item.subtitle]));
         if resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
         }

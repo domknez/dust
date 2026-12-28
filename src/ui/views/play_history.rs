@@ -83,6 +83,7 @@ impl App {
                             continue;
                         }
                         let track = &play.track;
+                        widgets::button_named(&resp, &widgets::all_said(&[&track.title, &track.artist]));
                         let hovered = ui.rect_contains_pointer(rect);
                         if hovered {
                             ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);

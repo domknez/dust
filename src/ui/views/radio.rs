@@ -241,6 +241,7 @@ fn station_row(
     if !ui.is_rect_visible(rect) {
         return;
     }
+    widgets::choice_named(&resp, &station.title, playing);
     if resp.hovered() || playing {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL), p.surface);
     }

@@ -112,13 +112,17 @@ impl App {
         Step::Find { list, done, stop, report }
     }
 
+    /// A playlist file can be taken: someone is logged in, and no other import is
+    /// open (it would end) nor the music folders dialog (it takes folders dropped).
+    pub(in crate::ui) fn can_import(&self) -> bool {
+        self.client.is_some() && self.importing.step.is_none() && self.sources.local.form.is_none()
+    }
+
     /// A playlist file dropped on the window is imported; while one is dragged
     /// over it, a hint says so.
-    /// Only while no import is open (a stray drop would end it) and not in the
-    /// mini player (which has no room for the dialog).
+    /// Not in the mini player, which has no room for the dialog.
     pub(in crate::ui) fn dropped_files(&mut self, ctx: &egui::Context) {
-        // The music folders dialog takes folders dropped while it's open.
-        if self.client.is_none() || self.importing.step.is_some() || self.mini_player.is_some() || self.sources.local.form.is_some() {
+        if !self.can_import() || self.mini_player.is_some() {
             return;
         }
         let (dropped, hovering) =

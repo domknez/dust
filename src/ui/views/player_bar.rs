@@ -77,6 +77,7 @@ impl App {
         let color = if speed == 1.0 { p.dim } else { p.accent };
         let width = ui.painter().layout_no_wrap(label.clone(), ty::META.font(), color).size().x;
         let (rect, resp) = ui.allocate_exact_size(vec2(width + 16.0, 30.0), Sense::click());
+        widgets::button_named(&resp, &format!("Podcast speed: {label}"));
         if resp.hovered() {
             ui.painter().rect_filled(rect, egui::CornerRadius::same(radius::ROW), p.hover);
         }
@@ -143,7 +144,11 @@ impl App {
             }
             // Cover and title open the album (an episode's podcast).
             let album = Coll::origin_of(track);
-            let cover = ui.interact(art, ui.scope_id().with("now-playing-cover"), egui::Sense::click());
+            let cover =
+                ui.interact(art, ui.scope_id().with("now-playing-cover"), if album.is_some() { Sense::click() } else { Sense::hover() });
+            if let Some(album) = &album {
+                widgets::button_named(&cover, &format!("Open {}", album.title));
+            }
             let title_pos = pos2(x, area.center().y - 9.0);
             let title_clicked = match &album {
                 Some(_) => widgets::text_link(
@@ -223,6 +228,7 @@ impl App {
         let filter = ui.scope_id().with("now-playing-playlist-filter");
         let rect = Rect::from_center_size(center, Vec2::splat(24.0));
         let resp = ui.interact(rect, ui.scope_id().with("now-playing-add"), Sense::click());
+        widgets::button_named(&resp, "Add to playlist");
         let color = if resp.hovered() { colors().text } else { colors().dim };
         icons::paint(ui.painter(), Rect::from_center_size(center, Vec2::splat(15.0)), Icon::Plus, color);
         if resp.clicked() {
@@ -319,7 +325,8 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(slider), |ui| {
             let mut fraction = if duration > 0.0 { (position / duration) as f32 } else { 0.0 };
             let seed = st.track.as_ref().map_or(0, |t| wave_seed(&t.id));
-            let resp = widgets::wave_slider(ui, &mut fraction, slider.width(), seed, duration > 0.0);
+            let mut resp = widgets::wave_slider(ui, &mut fraction, slider.width(), seed, duration > 0.0);
+            widgets::slider_named(ui, &mut resp, "Position", &position_said(position, duration), &mut fraction);
             self.seek_with(&resp, Some(fraction), duration, acts);
         });
     }
@@ -335,7 +342,8 @@ impl App {
         {
             self.seek_drag = Some(f);
         }
-        if (resp.drag_stopped() || resp.clicked())
+        // Changed without a drag: moved by a screen reader.
+        if (resp.drag_stopped() || resp.clicked() || (resp.changed() && !resp.dragged()))
             && let Some(f) = fraction.or(self.seek_drag)
         {
             acts.push(Action::Player(Cmd::Seek(f as f64 * duration)));
@@ -347,7 +355,8 @@ impl App {
     /// the player's own shows again once it's let go.
     pub(in crate::ui) fn volume_slider(&mut self, ui: &mut Ui, st: &Status, width: f32, acts: &mut Actions) -> f32 {
         let mut volume = self.volume_drag.unwrap_or(st.volume);
-        let resp = widgets::thin_slider(ui, &mut volume, width, true, false);
+        let mut resp = widgets::thin_slider(ui, &mut volume, width, true, false);
+        widgets::slider_named(ui, &mut resp, "Volume", &format!("{:.0}%", volume * 100.0), &mut volume);
         if resp.changed() {
             self.volume_drag = Some(volume);
             acts.push(Action::Player(Cmd::Volume(volume)));
@@ -361,7 +370,10 @@ impl App {
     fn volume(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
         let volume = self.volume_slider(ui, st, VOLUME_WIDTH, acts);
         let muted = volume <= 0.001;
-        if widgets::icon_button(ui, if muted { Icon::Mute } else { Icon::Volume }, 16.0, colors().dim).on_hover_text("Mute").clicked() {
+        if widgets::icon_button(ui, if muted { Icon::Mute } else { Icon::Volume }, 16.0, colors().dim)
+            .on_hover_text(if muted { "Unmute" } else { "Mute" })
+            .clicked()
+        {
             if muted {
                 acts.push(Action::Player(Cmd::Volume(self.unmuted_volume.max(0.1))));
             } else {
@@ -384,13 +396,13 @@ pub(super) fn transport_buttons(ui: &mut Ui, controls: Rect, st: &Status, modes:
             }
             ui.add_space(4.0);
         }
-        if widgets::icon_button(ui, Icon::Prev, 16.0, colors().dim).clicked() {
+        if widgets::icon_button(ui, Icon::Prev, 16.0, colors().dim).accessible_name("Previous").clicked() {
             acts.push(Action::Player(Cmd::Prev));
         }
-        if widgets::play_button(ui, st.state == State::Playing, 40.0).clicked() {
+        if widgets::play_button(ui, matches!(st.state, State::Playing | State::Loading), 40.0).clicked() {
             acts.push(Action::Player(Cmd::Toggle));
         }
-        if widgets::icon_button(ui, Icon::Next, 16.0, colors().dim).clicked() {
+        if widgets::icon_button(ui, Icon::Next, 16.0, colors().dim).accessible_name("Next").clicked() {
             acts.push(Action::Player(Cmd::Next));
         }
         if modes {
@@ -407,6 +419,11 @@ pub(super) fn transport_buttons(ui: &mut Ui, controls: Rect, st: &Status, modes:
     });
 }
 
+/// Where a track is, for screen readers: "1:07 of 3:52".
+pub(super) fn position_said(position: f64, duration: f64) -> String {
+    format!("{} of {}", mmss(position), mmss(duration))
+}
+
 /// Shuffle / repeat: lime while on.
 fn mode_button(ui: &mut Ui, icon: Icon, on: bool) -> egui::Response {
     let p = colors();
@@ -417,6 +434,7 @@ fn mode_button(ui: &mut Ui, icon: Icon, on: bool) -> egui::Response {
 fn toggle_button(ui: &mut Ui, icon: Icon, on: bool) -> egui::Response {
     let p = colors();
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::click());
+    widgets::button_named(&resp, "");
     if on {
         ui.painter().rect_filled(rect, egui::CornerRadius::same(radius::ROW), p.raised);
     }

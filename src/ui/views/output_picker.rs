@@ -40,6 +40,7 @@ impl App {
             0.0
         };
         let (rect, resp) = ui.allocate_exact_size(vec2(BUTTON_HEIGHT + label_width, BUTTON_HEIGHT), Sense::click());
+        widgets::button_named(&resp, &format!("Play on: {current}"));
         let corner = CornerRadius::same(radius::ROW);
         if resp.hovered() {
             ui.painter().rect_filled(rect, corner, p.hover);
@@ -114,6 +115,7 @@ impl App {
         let (card, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let row = Rect::from_min_size(card.min, vec2(card.width(), ROW_HEIGHT));
         let resp = ui.interact(row, ui.scope_id().with(("output", name)), Sense::click());
+        widgets::choice_named(&resp, &widgets::all_said(&[name, kind]), current);
         let corner = CornerRadius::same(radius::PANEL);
         if current {
             ui.painter().rect_filled(card, corner, p.raised);

@@ -69,7 +69,7 @@ impl App {
             (Icon::ChevronRight, self.browse.history.can_go_forward(), format!("Forward ({})", shortcut.1), false),
         ] {
             let color = if enabled { p.dim } else { p.faint.gamma_multiply(0.6) };
-            let resp = widgets::icon_button(ui, icon, 16.0, color);
+            let resp = widgets::icon_button(ui, icon, 16.0, color).accessible_name(if back { "Back" } else { "Forward" });
             if enabled && resp.on_hover_text(hint).clicked() {
                 acts.push(if back { Action::Back } else { Action::Forward });
             }
@@ -81,6 +81,7 @@ impl App {
         let [width, height] = metrics::SEARCH_FIELD;
         let id = ui.scope_id().with("search-field");
         let (rect, pill) = ui.allocate_exact_size(vec2(width.min(ui.available_width()), height), Sense::click());
+        widgets::button_named(&pill, "Search");
         // Clicking anywhere on the pill (icon, padding) puts the cursor in the field.
         if pill.clicked() {
             ui.memory_mut(|m| m.request_focus(id));
