@@ -276,6 +276,9 @@ src/
 │   ├── local_files.rs the music folders dialog, their scan in Settings
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
+│   ├── menu_bar.rs    the menus of macOS's menu bar and Dock icon (appkit.rs: its calls)
+│   ├── window.rs      the window on macOS: closing without quitting, opening where it was
+│   ├── opened.rs      playlist files and dust:// links the system opens with dust (macOS)
 │   ├── plays.rs       the play history (in dust.db, synced through history-<computer>.jsonl)
 │   ├── genres.rs      artists' genres for their pages, kept by name for the session
 │   ├── release_watch.rs new releases of the artists followed and played (Deezer)

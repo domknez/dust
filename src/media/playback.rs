@@ -10,9 +10,13 @@ pub enum OpenError {
     #[error("{0}")]
     Unavailable(String),
     /// Not the track's fault (no network, a timeout, the server busy): skipping would
-    /// fail the same way, so playback stops there and play tries again.
+    /// fail the same way, so the track is tried again for a while.
     #[error("{0}")]
     Transient(String),
+    /// Nothing plays until the listener does something about it (logs in again):
+    /// playback stops there, and play tries again.
+    #[error("{0}")]
+    Blocked(String),
 }
 
 impl From<Error> for OpenError {
@@ -27,7 +31,8 @@ impl From<Error> for OpenError {
             Error::Http { status, .. } if status == 408 || status == 429 || status >= 500 => OpenError::Transient(message),
             Error::Http { .. } => OpenError::Unavailable(message),
             // The same for every track: skipping would only fail again.
-            Error::Network { .. } | Error::SessionExpired | Error::ProfileLost | Error::InvalidToken => OpenError::Transient(message),
+            Error::Network { .. } | Error::InvalidToken => OpenError::Transient(message),
+            Error::SessionExpired | Error::ProfileLost => OpenError::Blocked(message),
         }
     }
 }
@@ -80,6 +85,7 @@ mod tests {
         match OpenError::from(e) {
             OpenError::Unavailable(_) => "unavailable",
             OpenError::Transient(_) => "transient",
+            OpenError::Blocked(_) => "blocked",
         }
     }
 
@@ -98,7 +104,12 @@ mod tests {
         assert_eq!(kind(SERVER.http(ureq::Error::ConnectionFailed)), "transient");
         assert_eq!(kind(SERVER.http(ureq::Error::StatusCode(503))), "transient");
         assert_eq!(kind(DEEZER.http(ureq::Error::StatusCode(429))), "transient");
-        assert_eq!(kind(Error::SessionExpired), "transient");
+    }
+
+    #[test]
+    fn login_problems_wait_for_the_listener() {
+        assert_eq!(kind(Error::SessionExpired), "blocked");
+        assert_eq!(kind(Error::ProfileLost), "blocked");
     }
 
     #[test]

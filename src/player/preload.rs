@@ -29,9 +29,26 @@ pub fn spawn_thread(job: Job) {
     }
 }
 
+/// How opening a track went.
+pub type Opened = Result<Box<dyn Playback>, OpenError>;
+
+/// Open `track` at `at` seconds on a worker, which sends how it went.
+pub fn open_on_worker(spawn: &Spawner, library: SharedLibrary, track: &Track, quality: Quality, at: f64) -> Receiver<Opened> {
+    let (tx, rx) = mpsc::channel();
+    let track = track.clone();
+    spawn(Box::new(move || {
+        let started = Instant::now();
+        let opened = library.open(&track, quality, at);
+        log_opened(&track, at, started, &opened);
+        // Nobody listening: it's no longer wanted, and the stream goes with it.
+        let _ = tx.send(opened);
+    }));
+    rx
+}
+
 pub enum Preload {
     /// Opening a track on a worker.
-    Opening { id: TrackId, since: Instant, rx: Receiver<Result<Box<dyn Playback>, OpenError>> },
+    Opening { id: TrackId, since: Instant, rx: Receiver<Opened> },
     /// Opened, waiting for the current track to end.
     Ready { id: TrackId, since: Instant, playback: Box<dyn Playback> },
     /// Fetching more of endless Flow on a worker.
@@ -44,16 +61,8 @@ pub enum Preload {
 impl Preload {
     /// Start opening `track` at `at` seconds (its start, or where an episode was left).
     pub fn open(spawn: &Spawner, library: SharedLibrary, track: &Track, quality: Quality, at: f64) -> Preload {
-        let (tx, rx) = mpsc::channel();
-        let job_track = track.clone();
         log_debug!("preloading {} {} – {}", track.id, track.artist, track.title);
-        spawn(Box::new(move || {
-            let started = Instant::now();
-            let opened = library.open(&job_track, quality, at);
-            log_opened(&job_track, at, started, &opened);
-            // Nobody listening: the preload was dropped, and the stream goes with it.
-            let _ = tx.send(opened);
-        }));
+        let rx = open_on_worker(spawn, library, track, quality, at);
         Preload::Opening { id: track.id.clone(), since: Instant::now(), rx }
     }
 
@@ -128,7 +137,7 @@ impl Preload {
 }
 
 /// Log how opening a track went (and how long it took).
-pub fn log_opened(track: &Track, at: f64, started: Instant, opened: &Result<Box<dyn Playback>, OpenError>) {
+pub fn log_opened(track: &Track, at: f64, started: Instant, opened: &Opened) {
     let ms = started.elapsed().as_millis();
     match opened {
         Ok(p) => log_info!("opened {} {} – {} at {at:.1} s in {ms} ms ({:?})", track.id, track.artist, track.title, p.format()),

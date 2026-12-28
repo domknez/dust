@@ -73,6 +73,7 @@ impl App {
         let width = ui.painter().layout_no_wrap(caption.clone(), ty::OVERLINE.font(), colors().dim).size().x;
         let fold = Rect::from_min_max(row.min, pos2((row.left() + width + 34.0).min(row.right() - 28.0), row.bottom()));
         let fold = ui.interact(fold, ui.scope_id().with("fold-playlists"), Sense::click());
+        widgets::button_named(&fold, "");
         let caption_color = if fold.hovered() { colors().text } else { colors().dim };
         text_left(ui.painter(), pos2(row.left() + 10.0, row.center().y), &caption, ty::OVERLINE, caption_color, row.width() - 40.0);
         let open = ui.ctx().animate_bool(ui.scope_id().with("playlists-open"), self.prefs.sidebar_playlists);
@@ -83,6 +84,7 @@ impl App {
         }
         let plus = Rect::from_center_size(pos2(row.right() - 12.0, row.center().y), Vec2::splat(22.0));
         let resp = ui.interact(plus, ui.scope_id().with("new-playlist"), Sense::click());
+        widgets::button_named(&resp, "");
         let color = if resp.hovered() { colors().text } else { colors().faint };
         icons::paint(ui.painter(), Rect::from_center_size(plus.center(), Vec2::splat(12.0)), Icon::Plus, color);
         if resp.on_hover_text("New playlist").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -110,6 +112,7 @@ impl App {
                 let selected =
                     matches!(&self.browse.view, View::Collection(c) if matches!(&c.source, CollSource::Playlist(id) if *id == playlist.id));
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), metrics::SIDEBAR_PLAYLIST_ROW), Sense::click());
+                widgets::choice_named(&resp, &playlist.title, selected);
                 if selected || resp.hovered() {
                     ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), if selected { p.raised } else { p.hover });
                 }
@@ -201,6 +204,7 @@ impl App {
         let chevron = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), Vec2::splat(12.0));
         icons::paint(ui.painter(), chevron, Icon::Chevrons, p.faint);
         let name = self.account_name();
+        widgets::button_named(&resp, &format!("Account: {name}"));
         avatar(ui, pos2(rect.left() + 24.0, rect.center().y), 14.0, &name, ty::META);
         let width = rect.width() - 80.0;
         let quality = match &self.client {
@@ -225,7 +229,7 @@ impl App {
     pub(in crate::ui) fn nav_shortcuts(&self, ctx: &egui::Context, acts: &mut Actions) {
         let pages =
             std::iter::once((Key::Num1, View::Home)).chain(self.pages_on().into_iter().filter_map(|p| Some((p.key_code()?, p.view()))));
-        let pressed = pages.into_iter().find(|(key, _)| ctx.input_mut(|i| i.consume_shortcut(&shortcuts::page(*key))));
+        let pressed = pages.into_iter().find(|(key, _)| ctx.input_mut(|i| shortcuts::consume_page(i, *key)));
         if let Some((_, view)) = pressed {
             acts.push(Action::Open(view));
         }

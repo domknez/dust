@@ -3,7 +3,7 @@
 use crate::model::{ArtistRef, Track};
 use crate::ui::style::typography::Text;
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{Color32, CursorIcon, Galley, Id, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, pos2};
+use eframe::egui::{Color32, CursorIcon, Galley, Id, Painter, Pos2, Rect, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2};
 use std::sync::Arc;
 
 /// Single-line galley cut with "…" at `max_width`.
@@ -74,6 +74,7 @@ pub fn text_link(
     let galley = line(painter, text, style, color, max_width);
     let rect = Rect::from_min_size(pos2(pos.x, pos.y - galley.size().y / 2.0), galley.size());
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    resp.widget_info(|| WidgetInfo::labeled(Role::Link, resp.enabled(), text));
     let tint = if resp.hovered() { hover } else { color };
     painter.galley_with_override_text_color(rect.min, galley, tint);
     if resp.hovered() {

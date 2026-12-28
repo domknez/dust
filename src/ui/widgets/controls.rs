@@ -1,5 +1,6 @@
 //! Buttons and sliders.
 
+use super::named::{button_named, choice_named};
 use super::text::text_left;
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, radius, typography as ty};
@@ -22,6 +23,7 @@ pub fn chip(ui: &mut Ui, label: &str, on: bool) -> Response {
     let p = colors();
     let galley = ui.painter().layout_no_wrap(label.to_string(), ty::SMALL.font(), p.text);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 2.0 * CHIP_PADDING, CHIP_HEIGHT), Sense::click());
+    choice_named(&resp, label, on);
     let corner = CornerRadius::same((CHIP_HEIGHT / 2.0) as u8);
     if on {
         ui.painter().rect_filled(rect, corner, p.text);
@@ -35,9 +37,11 @@ pub fn chip(ui: &mut Ui, label: &str, on: bool) -> Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Icon-only button; brightens on hover.
+/// Icon-only button; brightens on hover. Its hover text is its name for screen
+/// readers: give it one.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(icon_button_width(size)), Sense::click());
+    button_named(&resp, "");
     let tint = if resp.hovered() { colors().text } else { color };
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(size)), icon, tint);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -54,6 +58,7 @@ pub fn icon_button_width(size: f32) -> f32 {
 pub fn heart_at(ui: &Ui, center: egui::Pos2, id: impl std::hash::Hash + std::fmt::Debug, liked: bool, size: f32) -> Response {
     let rect = Rect::from_center_size(center, Vec2::splat(size + 12.0));
     let resp = ui.interact(rect, ui.scope_id().with(("heart", id)), Sense::click());
+    button_named(&resp, "");
     paint_heart(ui, rect, resp, liked, size)
 }
 
@@ -72,6 +77,7 @@ fn paint_heart(ui: &Ui, rect: Rect, resp: Response, liked: bool, size: f32) -> R
 /// Square play/pause button in the text colour; lime on hover.
 pub fn play_button(ui: &mut Ui, playing: bool, size: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    button_named(&resp, if playing { "Pause" } else { "Play" });
     let p = colors();
     let (bg, fg) = if resp.hovered() { (p.accent_fill, p.on_accent) } else { (p.text, p.bg) };
     ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL), bg);
@@ -85,6 +91,7 @@ pub fn play_button(ui: &mut Ui, playing: bool, size: f32) -> Response {
 pub fn pill(ui: &mut Ui, label: &str, icon: Option<Icon>, primary: bool) -> Response {
     let galley = pill_label(ui, label, primary);
     let (rect, resp) = ui.allocate_exact_size(vec2(pill_size(&galley, icon.is_some()), PILL_HEIGHT), Sense::click());
+    button_named(&resp, label);
     let p = colors();
     let corner = CornerRadius::same(radius::CONTROL);
     let fg = if primary {
@@ -111,6 +118,7 @@ pub fn pill(ui: &mut Ui, label: &str, icon: Option<Icon>, primary: bool) -> Resp
 /// for its label (shown on hover).
 pub fn icon_pill(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(PILL_HEIGHT), Sense::click());
+    button_named(&resp, label);
     let p = colors();
     let corner = CornerRadius::same(radius::CONTROL);
     if resp.hovered() {
@@ -169,6 +177,7 @@ pub fn text_field(ui: &mut Ui, value: &mut String, hint: &str, password: bool, a
         let width = ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), p.dim).size().x + 12.0;
         let spot = Rect::from_center_size(pos2(rect.right() - 6.0 - width / 2.0, rect.center().y), vec2(width, 24.0));
         let resp = ui.interact(spot, frame.id.with("action"), Sense::CLICK);
+        button_named(&resp, label);
         let color = if resp.hovered() { p.text } else { p.dim };
         ui.painter().text(spot.center(), egui::Align2::CENTER_CENTER, label, ty::META.font(), color);
         clicked = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
@@ -301,6 +310,7 @@ pub fn segmented(ui: &mut Ui, items: &[(Option<Icon>, &str)], selected: usize) -
         );
         let resp = ui.interact(seg, ui.scope_id().with(("segment", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let on = i == selected;
+        choice_named(&resp, label, on);
         if on {
             ui.painter().rect_filled(seg, CornerRadius::same(radius::SEGMENT), p.text);
         }

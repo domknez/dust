@@ -67,6 +67,25 @@ pub fn apply(ctx: &egui::Context, dark: bool, accent: Accent) {
     });
 }
 
+/// Hold still or not: with `still`, nothing dances, eases or glides into place.
+pub fn set_still(ctx: &egui::Context, still: bool) {
+    if still == (eased(ctx, 1.0) == 0.0) {
+        return;
+    }
+    let default = egui::Style::default();
+    let (time, scroll) =
+        if still { (0.0, egui::style::ScrollAnimation::none()) } else { (default.animation_time, default.scroll_animation) };
+    ctx.all_styles_mut(|s| {
+        s.animation_time = time;
+        s.scroll_animation = scroll;
+    });
+}
+
+/// How long an animation of `secs` takes: no time at all when [held still](set_still).
+pub fn eased(ctx: &egui::Context, secs: f32) -> f32 {
+    if ctx.global_style().animation_time == 0.0 { 0.0 } else { secs }
+}
+
 fn visuals(dark: bool) -> Visuals {
     let p = colors();
     let mut v = if dark { Visuals::dark() } else { Visuals::light() };

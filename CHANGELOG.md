@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 0.65.0 (2026-12-28)
+
+- Windows: “Log in with Deezer” works when dust is installed in Program Files
+  or another folder you can't write to
+
+## 0.64.0 (2026-12-28)
+
+- Playback: when the network drops, dust keeps trying the track for a minute and plays
+  on from where it was once the network is back, instead of stopping until you press
+  play. Pausing or picking another track ends the wait
+
+## 0.63.0 (2026-12-28)
+
+- macOS: menus at the top of the screen (File, Edit, View, Playback and Window; before,
+  only dust's own was there), with Settings and *Check for Updates…* where Mac apps keep
+  them. `⌃⌘F` makes the window full screen (it went to the search field), `⌘M` minimizes
+  it, and `⌘W` closes it while the music plays on (the Dock icon brings it back)
+- macOS: the window's red button closes it the same way, without quitting dust (`⌘Q`
+  does, as before); the window opens where it was and as big as it was; the Dock icon's
+  menu has play/pause, next, previous and love; and the Dock icon is sharp at any size
+- macOS: VoiceOver reads and works dust's controls: buttons, tracks, cards, menus,
+  settings, and the position and volume, which it moves in steps
+- macOS: M3U, CSV and TSV playlists open with dust from Finder (*Open With*, or dropped
+  on the Dock icon) to import them, and `dust://` links show their page: a Deezer link
+  with `dust` in place of `https`
+- macOS: with *Reduce motion* on in System Settings, pages, lyrics and the full-screen
+  player change without sliding or fading, and the equalizer bars stand still
+- Fixed: `⌘4` and `⌘8` did nothing on a French keyboard, where those keys type `'` and
+  `!`. Number keys now open their page on such layouts (Ctrl on Windows and Linux)
+
 ## 0.62.0 (2026-12-26)
 
 - Clearer icons: redrawn with fewer details, so they read at the small sizes they're

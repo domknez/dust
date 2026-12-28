@@ -120,6 +120,9 @@ local files** in the account menu forgets them (the files stay as they are).
 
   It doesn't go off over music already playing. dust has to be open and the computer
   awake. One that slept through it goes off on waking, up to 15 minutes late.
+- **Plays on after a network drop:** when the network goes for a moment, dust tries the
+  track again for up to a minute and plays on from where it was. Pausing or picking
+  another track ends the wait.
 - **Streamed, not stored:** audio is decoded on the fly, nothing is written to disk.
 
 ### Queue and playlists
@@ -257,6 +260,13 @@ local files** in the account menu forgets them (the files stay as they are).
 - **Media keys and Now Playing:** keyboard and headset media keys, plus the system's Now
   Playing controls with cover art (macOS Control Center, Windows media overlay, Linux
   MPRIS).
+- **Dock menu** (macOS): play/pause, next, previous and love with a right click on dust's
+  Dock icon.
+- **Opens files and links** (macOS): an M3U, CSV or TSV playlist opened with dust from
+  Finder is imported, and a `dust://` link (a Deezer link with `dust` in place of
+  `https`) shows its page. Links never play or change anything.
+- **VoiceOver and Reduce motion** (macOS): VoiceOver reads and works dust's controls, and
+  with *Reduce motion* on nothing slides or fades but the short messages.
 - **Taskbar buttons** (Windows): previous, play/pause and next under dust's thumbnail when
   you hover its taskbar icon.
 - **Menu bar / tray icon** (off until turned on in Settings → *General*): the logo's dust
@@ -547,6 +557,10 @@ DUST_LOG=debug dust --tone "Living Room"   # ...on an AirPlay speaker, with pack
 | Mini player on / off | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
 | Full-screen player (<kbd>Esc</kbd> leaves) | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> |
 | Text and controls bigger / smaller | <kbd>⌘</kbd> <kbd>+</kbd> / <kbd>⌘</kbd> <kbd>−</kbd> | <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>Ctrl</kbd> <kbd>−</kbd> |
+| The window full screen | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | |
+| Minimize the window | <kbd>⌘</kbd> <kbd>M</kbd> | |
+| Close the window, the music playing on (the Dock icon brings it back, and the red button does the same) | <kbd>⌘</kbd> <kbd>W</kbd> | |
+| Quit | <kbd>⌘</kbd> <kbd>Q</kbd> | |
 
 With the mouse:
 
