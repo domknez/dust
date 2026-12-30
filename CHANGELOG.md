@@ -7,6 +7,19 @@
 - Windows: dust draws its own title bar, in place of the system's
 - Windows: the mini player can be made narrower or wider by dragging its sides
 
+## 0.66.0 (2026-12-30)
+
+- Sync: when the sync folder was away as dust started, saving something to the Crate
+  no longer wipes what this computer had saved there before; what's saved while it's
+  away is kept if dust quits before it's back, and no daily backup is made of a Crate
+  that's missing it. The same while this computer's file there can't be read (locked,
+  or not downloaded from iCloud yet)
+- A speaker's name with line breaks in it can't change dust's settings
+- Local files: a music file the tag reader crashes on is skipped, as intended, instead
+  of closing dust
+- Logins kept by 0.18 or earlier are no longer lost if the keychain refuses the move to
+  the new item
+
 ## 0.65.0 (2026-12-28)
 
 - Windows: “Log in with Deezer” works when dust is installed in Program Files

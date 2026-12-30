@@ -82,7 +82,7 @@ pub fn to_file() {
 
 /// Record panics in the log file (message, place and thread), then hand them on
 /// to the usual handling. Without this a crash nobody saw in a terminal leaves no
-/// trace (release builds abort right after).
+/// trace.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

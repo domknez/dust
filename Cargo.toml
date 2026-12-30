@@ -1,6 +1,6 @@
 [package]
 name = "dust"
-version = "0.65.0"
+version = "0.66.0"
 edition = "2024"
 description = "Free and open source, ultra-lightweight desktop music player for Deezer, Navidrome and local files, with AirPlay 2 output"
 license = "MIT"
@@ -96,7 +96,6 @@ setup = ["dep:flate2"]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 strip = true
 
 [dev-dependencies]

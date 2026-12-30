@@ -343,8 +343,9 @@ new features and fixes. Never expected, always appreciated.
 
 <p>
 <!-- contributors:start (scripts/bump-version.py rewrites these at each release) -->
-<a href="https://github.com/untypequicode"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/untypequicode&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="untypequicode" title="untypequicode"></a>
 <a href="https://github.com/Ilan-LP"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/Ilan-LP&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="Ilan-LP" title="Ilan-LP"></a>
+<a href="https://github.com/untypequicode"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/untypequicode&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="untypequicode" title="untypequicode"></a>
+<a href="https://github.com/xxxnpno"><img src="https://images.weserv.nl/?url=avatars.githubusercontent.com/xxxnpno&w=192&h=192&fit=cover&mask=circle&output=png" width="64" alt="xxxnpno" title="xxxnpno"></a>
 <!-- contributors:end -->
 <br>
 <a href="https://github.com/domknez/dust/graphs/contributors"><img src="https://img.shields.io/badge/contributors-see%20all-c6f36b?style=flat-square&labelColor=1a1c1e" alt="Contributors: see all"></a>

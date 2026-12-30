@@ -4,8 +4,9 @@
 //!
 //! Each is a log, one JSON line per change. In a sync folder every computer writes
 //! only its own file (`crate-<computer>.jsonl` in `<folder>/dust/`), so two never
-//! write the same file; each reads all of them and merges. A copy of both is put
-//! aside every day in `backups/<date>/` next to the settings, the last 14 kept.
+//! write the same file; each reads all of them and merges. What the folder can't
+//! take yet (it's away) waits in `<name>-pending.jsonl` next to the settings. A copy
+//! of both is put aside every day in `backups/<date>/` there, the last 14 kept.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -85,12 +86,34 @@ impl Log {
 
     /// The lines of every file, each file's in order.
     pub fn read(&self) -> Vec<String> {
-        self.sources().iter().filter_map(|f| read_file(f)).flatten().collect()
+        self.read_all().0
+    }
+
+    /// The same, and whether this computer's file was among them: false when it
+    /// may hold lines that can't be read now (the sync folder away, the file locked
+    /// or still in iCloud), so it mustn't be written over.
+    pub fn read_all(&self) -> (Vec<String>, bool) {
+        let own = self.own();
+        // Asked before reading: a folder back only after that wasn't read.
+        let mut own_read = self.writable() && !own.as_deref().is_some_and(only_in_icloud);
+        let mut files = self.sources();
+        // Not listed: it isn't there, or the folder can't be listed.
+        if let Some(own) = own.as_ref().filter(|own| !files.contains(own)) {
+            files.push(own.clone());
+        }
+        let mut lines = Vec::new();
+        for file in files {
+            match read_file(&file) {
+                Some(read) => lines.extend(read),
+                None => own_read &= own.as_ref() != Some(&file),
+            }
+        }
+        (lines, own_read)
     }
 
     /// How many lines this computer's file has.
     pub fn own_lines(&self) -> usize {
-        self.own().and_then(|f| std::fs::read_to_string(f).ok()).map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+        self.own().and_then(|f| read_file(&f)).map_or(0, |lines| lines.len())
     }
 
     /// The folder written to is there to write in. A sync folder that's gone (its
@@ -118,6 +141,28 @@ impl Log {
     /// Replace this computer's file with `lines`.
     pub fn rewrite(&self, lines: &[String]) -> bool {
         self.writable() && self.own().is_some_and(|file| write_lines(&file, lines))
+    }
+
+    /// Where lines wait while this computer's file can't be written.
+    fn pending_file(&self) -> Option<PathBuf> {
+        Some(self.local.as_ref()?.join(format!("{}-pending.jsonl", self.name)))
+    }
+
+    /// The lines waiting to go into this computer's file.
+    pub fn pending(&self) -> Vec<String> {
+        self.pending_file().and_then(|f| read_file(&f)).unwrap_or_default()
+    }
+
+    /// Keep `lines` waiting; none once they're written.
+    pub fn set_pending(&self, lines: &[String]) {
+        let Some(file) = self.pending_file() else { return };
+        if !lines.is_empty() {
+            write_lines(&file, lines);
+        } else if let Err(e) = std::fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log_warn!("could not remove {}: {e}", file.display());
+        }
     }
 
     /// Ask iCloud Drive for the files of this log it keeps only in the cloud (as
@@ -183,16 +228,22 @@ pub fn write_lines(file: &Path, lines: &[String]) -> bool {
 }
 
 /// The lines of one log file; None if it can't be read (an empty list if it's
-/// not there).
+/// not there). Damaged bytes only cost the lines they're in.
 pub fn read_file(file: &Path) -> Option<Vec<String>> {
-    match std::fs::read_to_string(file) {
-        Ok(text) => Some(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
+    match std::fs::read(file) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(e) => {
             log_warn!("could not read {}: {e}", file.display());
             None
         }
     }
+}
+
+/// Whether iCloud Drive keeps `file` only in the cloud (see [`Log::fetch_from_icloud`]).
+fn only_in_icloud(file: &Path) -> bool {
+    let Some(name) = file.file_name() else { return false };
+    !file.exists() && file.with_file_name(format!(".{}.icloud", name.to_string_lossy())).exists()
 }
 
 /// `<name>-*.jsonl` in `dir`.
@@ -321,6 +372,8 @@ pub struct SyncState {
     pub error: Option<String>,
     /// The day last backed up ("2026-11-16").
     pub backed_up: Option<String>,
+    /// The day the database was last copied.
+    pub db_copied: Option<String>,
     /// What Settings shows of the folders, read with each check rather than on
     /// every frame it's drawn.
     pub seen: Seen,
