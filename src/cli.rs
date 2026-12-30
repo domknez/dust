@@ -409,4 +409,11 @@ mod tests {
         ));
         assert!(matches!(parse(&["--debug-decode", "7", "best"]), Some(Command::Invalid(_))));
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn uninstalling_never_opens_the_app() {
+        assert!(matches!(parse(&["--uninstall"]), Some(Command::Uninstall { quiet: false })));
+        assert!(matches!(parse(&["--uninstall", "--quiet"]), Some(Command::Uninstall { quiet: true })));
+    }
 }

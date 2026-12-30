@@ -192,6 +192,8 @@ jobs:
           if ($run.ExitCode) { throw "installing failed" }
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash "dist\$name.exe").Hash) { throw "another dust.exe was installed" }
           foreach ($made in $menu, $entry) { if (-not (Test-Path $made)) { throw "missing: $made" } }
+          $command = (Get-ItemProperty $entry).UninstallString
+          if ($command -ne "`"$exe`" --uninstall") { throw "Windows would uninstall with: $command" }
           $run = Start-Process $exe "--uninstall", "--quiet" -Wait -PassThru
           if ($run.ExitCode) { throw "uninstalling failed" }
           foreach ($left in (Split-Path $exe), $menu, $entry) { if (Test-Path $left) { throw "left behind: $left" } }
