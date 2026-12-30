@@ -282,7 +282,8 @@ local files** in the account menu forgets them (the files stay as they are).
   the background.
 - **Mini player**: a borderless always-on-top strip with cover, title, artist and the
   speaker it plays on, controls and a progress line along the bottom. Drag it anywhere,
-  make it narrower for just the title, times and play, double-click the cover to go back.
+  drag its sides to make it narrower for just the title, times and play, double-click the
+  cover to go back.
 - **Full-screen player:** the player bar's full-screen button (or `⇧⌘F`, `⌘K`) fills the
   screen with the cover over a background in its colour, the track, progress and controls,
   and the lyrics beside it, the sung line lit. The controls and the pointer fade while the
@@ -303,6 +304,15 @@ local files** in the account menu forgets them (the files stay as they are).
 - **Updates itself**: new versions download and verify in the background, then *Restart to
   update* appears in the sidebar (a newer one out meanwhile replaces it, or the update
   installs when you quit).
+- **Its own title bar on Windows:** dust draws the bar with its minimize, maximize and
+  close buttons in its own colours. The window still moves, snaps and resizes by its edges
+  as any other, and a double-click on the bar maximizes it.
+- **Installer on Windows:** `dust-…-windows-x64-setup.exe` installs dust for you alone,
+  with no administrator rights, into `%LOCALAPPDATA%\Programs\dust`. It adds a Start menu
+  entry, a desktop shortcut if you want one, and an entry in Windows' list of installed
+  apps. A newer installer updates dust. To uninstall, use that list or run the installer
+  again. Uninstalling keeps your settings, history and logins. The zip runs dust without
+  installing it.
 - **Secure sign-in:** logins are kept in the OS keychain (macOS Keychain, Windows
   Credential Manager, Secret Service), all in one item, so the keychain asks for access
   once.
@@ -449,6 +459,8 @@ when you press play).
 | **macOS** | `~/Library/Application Support/dust` | `~/Library/Logs/dust/dust.log` |
 | **Windows** | `%APPDATA%\dust` | `%LOCALAPPDATA%\dust\dust.log` |
 | **Linux** | `~/.config/dust` | `~/.local/state/dust/dust.log` |
+
+Installed on Windows with the installer, dust itself is in `%LOCALAPPDATA%\Programs\dust`.
 
 In the settings folder:
 
