@@ -12,6 +12,7 @@ use crate::ui::shortcuts;
 use crate::ui::state::Coll;
 use crate::ui::style::icons::Icon;
 use crate::ui::style::{colors, metrics, radius, typography as ty};
+use crate::ui::titlebar;
 use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, CornerRadius, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, ViewportCommand, WindowLevel, pos2, vec2};
 
@@ -26,7 +27,7 @@ impl App {
     pub(in crate::ui) fn toggle_mini_player(&mut self, ctx: &egui::Context) {
         let commands = match self.mini_player.take() {
             Some(full_size) => vec![
-                ViewportCommand::Decorations(true),
+                ViewportCommand::Decorations(!titlebar::OWN),
                 ViewportCommand::WindowLevel(WindowLevel::Normal),
                 ViewportCommand::Resizable(true),
                 ViewportCommand::MaxInnerSize(Vec2::splat(100_000.0)),

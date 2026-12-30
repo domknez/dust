@@ -4,6 +4,7 @@
 //! - `--list-speakers`            AirPlay speakers found on the network (silent)
 //! - `--check-update`             is a newer release out, and can this copy install it
 //! - `--self-update`              install the latest release in place (no relaunch)
+//! - `--uninstall [--quiet]`     take an installed dust off this computer (Windows)
 //! - `--debug-home`                home page structure for the stored session
 //! - `--debug-page <id>`           another page's structure (channels/explore, channels/rock, ...)
 //! - `--debug-search <query>`      search results: track count and card sections
@@ -30,6 +31,10 @@ pub enum Command {
     ListSpeakers,
     CheckUpdate,
     SelfUpdate,
+    #[cfg(windows)]
+    Uninstall {
+        quiet: bool,
+    },
     DebugHome,
     DebugPage(String),
     DebugSearch(String),
@@ -82,6 +87,8 @@ impl Command {
             "--list-speakers" => Command::ListSpeakers,
             "--check-update" => Command::CheckUpdate,
             "--self-update" => Command::SelfUpdate,
+            #[cfg(windows)]
+            crate::install::UNINSTALL_ARG => Command::Uninstall { quiet: args.next().as_deref() == Some(crate::install::QUIET_ARG) },
             "--debug-home" => Command::DebugHome,
             "--debug-page" => Command::DebugPage(args.next().unwrap_or_default()),
             "--debug-api" => {
@@ -124,6 +131,8 @@ impl Command {
             Command::ListSpeakers => list_speakers(),
             Command::CheckUpdate => check_update(),
             Command::SelfUpdate => self_update(),
+            #[cfg(windows)]
+            Command::Uninstall { quiet } => crate::ui::setup::uninstall(quiet),
             Command::DebugHome => debug_home(&logged_in()),
             Command::DebugPage(id) => debug_page(&logged_in(), &id),
             Command::DebugSearch(query) => debug_search(&logged_in(), &query),

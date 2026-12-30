@@ -64,6 +64,8 @@ mod release_watch;
 mod remote;
 mod scrobbling;
 mod selection;
+#[cfg(windows)]
+pub(crate) mod setup;
 mod shortcuts;
 mod sources;
 mod state;
@@ -103,6 +105,8 @@ pub fn run() -> eframe::Result {
     // Content under a transparent title bar, traffic lights floating over the sidebar.
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_title_shown(false).with_titlebar_shown(false);
+    // No system title bar: dust draws its own (`titlebar`).
+    let viewport = if titlebar::OWN { viewport.with_decorations(false) } else { viewport };
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     appkit::accept_opened();
     eframe::run_native("dust", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))

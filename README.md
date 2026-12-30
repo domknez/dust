@@ -116,7 +116,7 @@ Last.fm and ListenBrainz
 
 Download the latest version for your platform from
 [Releases](https://github.com/domknez/dust/releases/latest): a DMG for macOS 11+ (Apple
-Silicon and Intel), a zip for Windows 10/11, and tarballs for Linux x86_64 and ARM64.
+Silicon and Intel), an installer for Windows 10/11, and tarballs for Linux x86_64 and ARM64.
 You need Deezer Premium, a Navidrome / Subsonic server, music files on your computer, or
 any mix of them.
 
@@ -133,8 +133,8 @@ read its saved login. Choose **Always Allow**.
 <details>
 <summary><b>Windows</b>: if SmartScreen shows a warning</summary>
 
-Unzip and run `dust.exe`. On a SmartScreen warning choose
-**More info → Run anyway**.
+Run `dust-…-windows-x64-setup.exe`. On a SmartScreen warning choose
+**More info → Run anyway**. To run dust without installing it, take the zip instead.
 
 </details>
 
@@ -276,6 +276,8 @@ src/
 │   ├── local_files.rs the music folders dialog, their scan in Settings
 │   ├── now_playing.rs media keys and the OS Now Playing widget
 │   ├── taskbar.rs     Windows taskbar thumbnail buttons, their glyphs drawn in code
+│   ├── titlebar.rs    the window's title bar: drawn by dust on Windows, see-through on macOS
+│   ├── setup.rs       the windows that install and uninstall dust on Windows
 │   ├── menu_bar.rs    the menus of macOS's menu bar and Dock icon (appkit.rs: its calls)
 │   ├── window.rs      the window on macOS: closing without quitting, opening where it was
 │   ├── opened.rs      playlist files and dust:// links the system opens with dust (macOS)
@@ -294,6 +296,7 @@ src/
 ├── settings.rs        settings file
 ├── musicbrainz.rs     artists' genres from MusicBrainz
 ├── update.rs          self-update from GitHub Releases
+├── install.rs         the Windows installer (the `setup` feature) and uninstalling
 └── login.rs           "Log in with Deezer" webview helper
 ```
 

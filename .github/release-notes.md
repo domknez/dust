@@ -13,11 +13,11 @@
 | Platform | File |
 |---|---|
 | **macOS** 11+ (Apple Silicon and Intel) | `dust-…-macos.dmg` |
-| **Windows** 10/11 (x64) | `dust-…-windows-x64.zip` |
+| **Windows** 10/11 (x64) | `dust-…-windows-x64-setup.exe` |
 | **Linux** x86_64 | `dust-…-linux-x86_64.tar.gz` |
 | **Linux** ARM64 | `dust-…-linux-aarch64.tar.gz` |
 
-The other files are for dust's updater and Homebrew.
+`dust-…-windows-x64.zip` runs on Windows without installing. The other files are for dust's updater and Homebrew.
 
 You need Deezer Premium, a Navidrome / Subsonic server, music files on your computer, or any mix of them. If you already have dust, it installs new versions itself.
 
@@ -33,7 +33,7 @@ Open the DMG and drag dust to Applications. dust isn't notarized by Apple yet, s
 <details>
 <summary><b>Windows</b>: if SmartScreen shows a warning</summary>
 
-Unzip and run `dust.exe`. If SmartScreen says "Windows protected your PC", click **More info → Run anyway**.
+Run the installer. If SmartScreen says "Windows protected your PC", click **More info → Run anyway**.
 
 </details>
 

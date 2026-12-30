@@ -15,6 +15,8 @@ mod db;
 mod deezer;
 mod http;
 mod icon;
+#[cfg(windows)]
+mod install;
 mod local;
 #[cfg(feature = "login-window")]
 mod login;
@@ -35,6 +37,10 @@ mod uuid;
 
 fn main() -> eframe::Result {
     log::install_panic_hook();
+    #[cfg(windows)]
+    if install::INSTALLER {
+        return ui::setup::install();
+    }
     match cli::Command::parse(std::env::args().skip(1)) {
         Some(command) => {
             command.run();

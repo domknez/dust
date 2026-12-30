@@ -241,6 +241,8 @@ impl App {
         style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
         ctx.set_zoom_factor(prefs.ui_scale);
         crate::update::clean_up();
+        #[cfg(windows)]
+        crate::install::keep_version();
 
         let player = PlayerHandle::spawn(ctx.clone(), prefs.volume);
         let mut app = Self::with(ctx, prefs, player, Jobs::threads(ctx), QueueFiles::in_settings_dir());
@@ -254,6 +256,7 @@ impl App {
         app.apply_remote(ctx);
         app.now_playing = NowPlaying::start(cc, app.player.clone());
         app.taskbar = Taskbar::start(cc, app.player.clone());
+        super::titlebar::start(cc);
         app.apply_global_keys(ctx);
         // Before the tray icon, whose menu passes on this one's clicks.
         app.menu_bar = super::menu_bar::MenuBar::start(ctx);
@@ -936,6 +939,9 @@ impl eframe::App for App {
         self.sync_appearance(&ctx);
         self.sync_scale(&ctx);
         self.covers.begin_frame();
+        if super::titlebar::OWN && self.mini_player.is_none() && self.stage.is_none() {
+            super::titlebar::show(ui, true);
+        }
         let mut acts = Actions::default();
         if self.login.choosing {
             self.profile_picker(ui, &mut acts);

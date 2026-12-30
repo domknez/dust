@@ -42,6 +42,10 @@ pub enum Icon {
     /// Corner brackets: back to the full window.
     Expand,
     Close,
+    /// The window's buttons (Windows).
+    Minimize,
+    Maximize,
+    Restore,
     /// Small up/down chevrons: "opens a menu".
     Chevrons,
     /// Add (playlists).
@@ -354,6 +358,13 @@ pub fn paint(painter: &Painter, r: Rect, icon: Icon, color: Color32) {
         Icon::Close => {
             line(&[(0.22, 0.22), (0.78, 0.78)]);
             line(&[(0.78, 0.22), (0.22, 0.78)]);
+        }
+        Icon::Minimize => line(&[(0.18, 0.5), (0.82, 0.5)]),
+        Icon::Maximize => line(&[(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8), (0.2, 0.2)]),
+        // A window with another's corner behind it.
+        Icon::Restore => {
+            line(&[(0.18, 0.36), (0.64, 0.36), (0.64, 0.82), (0.18, 0.82), (0.18, 0.36)]);
+            line(&[(0.36, 0.36), (0.36, 0.18), (0.82, 0.18), (0.82, 0.64), (0.64, 0.64)]);
         }
         Icon::Plus => {
             line(&[(0.5, 0.17), (0.5, 0.83)]);

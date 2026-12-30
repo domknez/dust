@@ -7,6 +7,7 @@ use crate::ui::state::{Coll, CollSource, View};
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
 use crate::ui::switches::Page;
+use crate::ui::titlebar;
 use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, Align2, CornerRadius, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
@@ -35,6 +36,11 @@ impl App {
             // In the title bar, right of the window buttons.
             let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), metrics::TOP_INSET), Sense::hover());
             widgets::wordmark(ui.painter(), pos2(bar.right() - 6.0, bar.top() + 16.0), Align2::RIGHT_CENTER, ty::WORDMARK);
+            ui.add_space(6.0);
+        } else if titlebar::OWN {
+            // In the title bar, whose buttons are on the other side.
+            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), metrics::TOP_INSET), Sense::hover());
+            widgets::wordmark(ui.painter(), pos2(bar.left() + 10.0, bar.top() + 18.0), Align2::LEFT_CENTER, ty::WORDMARK);
             ui.add_space(6.0);
         } else {
             ui.add_space(metrics::TOP_INSET);

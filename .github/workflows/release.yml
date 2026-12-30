@@ -173,6 +173,28 @@ jobs:
           cd dist && 7z a "$name.zip" "$name" >/dev/null
           # Bare executable for in-app updates.
           cp "$name/dust.exe" "$name.exe"
+      # dust again, as its own installer with the executable above inside.
+      - name: Installer
+        shell: bash
+        run: |
+          name="dust-${{ needs.version.outputs.version }}-windows-x64"
+          gzip -9 -c "dist/$name.exe" > target/dust.exe.gz
+          DUST_GZ="$(cygpath -w "$PWD/target/dust.exe.gz")" cargo build --release --locked --features setup
+          cp target/release/dust.exe "dist/$name-setup.exe"
+      - name: Try the installer
+        shell: pwsh
+        run: |
+          $name = "dust-${{ needs.version.outputs.version }}-windows-x64"
+          $exe = "$env:LOCALAPPDATA\Programs\dust\dust.exe"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\dust.lnk"
+          $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dust"
+          $run = Start-Process "dist\$name-setup.exe" --quiet -Wait -PassThru
+          if ($run.ExitCode) { throw "installing failed" }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash "dist\$name.exe").Hash) { throw "another dust.exe was installed" }
+          foreach ($made in $menu, $entry) { if (-not (Test-Path $made)) { throw "missing: $made" } }
+          $run = Start-Process $exe "--uninstall", "--quiet" -Wait -PassThru
+          if ($run.ExitCode) { throw "uninstalling failed" }
+          foreach ($left in (Split-Path $exe), $menu, $entry) { if (Test-Path $left) { throw "left behind: $left" } }
       - uses: actions/upload-artifact@v7
         with:
           name: windows

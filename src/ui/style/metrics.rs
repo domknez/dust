@@ -4,8 +4,12 @@
 pub const WINDOW_SIZE: [f32; 2] = [1180.0, 760.0];
 pub const MIN_WINDOW_SIZE: [f32; 2] = [760.0, 480.0];
 
-/// Room for the macOS traffic lights over the full-size content view.
-pub const TOP_INSET: f32 = if cfg!(target_os = "macos") { 34.0 } else { 14.0 };
+/// Room for the window's buttons over the content: macOS's traffic lights, or the
+/// ones dust draws on Windows (`ui::titlebar`).
+pub const TOP_INSET: f32 = if cfg!(any(target_os = "macos", windows)) { 34.0 } else { 14.0 };
+/// One of the window buttons drawn on Windows, as wide as the system's; its icon.
+pub const WINDOW_BUTTON: f32 = 46.0;
+pub const WINDOW_BUTTON_ICON: f32 = 14.0;
 
 // Mini player
 pub const MINI_PLAYER_ART: f32 = 52.0;

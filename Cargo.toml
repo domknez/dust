@@ -53,6 +53,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 notify = "9"
 # Radio: this computer's country, offered first.
 sys-locale = "0.3"
+# The Windows installer unpacks the dust.exe inside it.
+flate2 = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # VoiceOver reads dust's window through AccessKit.
@@ -86,6 +88,9 @@ login-window = ["dep:tao", "dep:wry"]
 # Checks for updates by itself by default. Packages updated by a package manager (the Nix
 # flake) build without it: the setting stays, off until switched on.
 self-update = []
+# Builds the Windows installer in place of dust, with the gzipped dust.exe that DUST_GZ (a
+# full path) names inside; see src/install.rs and the Release workflow.
+setup = ["dep:flate2"]
 
 [profile.release]
 opt-level = 3
