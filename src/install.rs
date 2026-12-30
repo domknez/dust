@@ -229,8 +229,9 @@ mod tests {
 
     #[test]
     fn a_program_says_its_version() {
-        let explorer = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("explorer.exe");
-        assert!(file_version(&explorer).unwrap().starts_with("10."));
+        // build.rs gives this test program dust's version, as it does dust.exe.
+        let version = file_version(&std::env::current_exe().unwrap());
+        assert_eq!(version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
         assert_eq!(file_version(Path::new("no-such.exe")), None);
     }
 
