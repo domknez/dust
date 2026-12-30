@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
 };
@@ -15,7 +16,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_UserProgramFiles, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath, ShellLink,
 };
-use windows::core::{GUID, HSTRING, Interface};
+use windows::core::{GUID, HSTRING, Interface, w};
 
 /// The `dust.exe` to install, unpacked.
 #[cfg(feature = "setup")]
@@ -78,9 +79,29 @@ pub fn uninstall() -> Result<(), String> {
     unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(ENTRY)) }.ok().map_err(|e| format!("list of installed apps: {e}"))
 }
 
-/// Whether dust is installed already.
-pub fn installed() -> bool {
-    folder().is_ok_and(|f| f.join(EXE).exists())
+/// The version of the dust that's installed, if one is ("" when it doesn't say).
+pub fn installed() -> Option<String> {
+    let exe = folder().ok()?.join(EXE);
+    exe.exists().then(|| file_version(&exe).unwrap_or_default())
+}
+
+/// The version an executable carries (put there by build.rs in dust's). Asked of the
+/// file: the list of installed apps falls behind when dust updates itself.
+fn file_version(exe: &Path) -> Option<String> {
+    let exe = HSTRING::from(exe);
+    // SAFETY: `info` has the size asked for and outlives `fixed`, which points into it
+    // and is read only when it's as long as what it's read as.
+    unsafe {
+        let mut info = vec![0u8; GetFileVersionInfoSizeW(&exe, None) as usize];
+        GetFileVersionInfoW(&exe, None, info.len() as u32, info.as_mut_ptr().cast()).ok()?;
+        let (mut fixed, mut len) = (std::ptr::null_mut(), 0);
+        let found = VerQueryValueW(info.as_ptr().cast(), w!("\\"), &mut fixed, &mut len).as_bool();
+        if !found || (len as usize) < size_of::<VS_FIXEDFILEINFO>() {
+            return None;
+        }
+        let v = fixed.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        Some(format!("{}.{}.{}", v.dwFileVersionMS >> 16, v.dwFileVersionMS & 0xffff, v.dwFileVersionLS >> 16))
+    }
 }
 
 /// After an update from inside dust: show the new version in the list of installed
@@ -204,6 +225,13 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"two", "left as it was");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing else left");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_says_its_version() {
+        let explorer = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("explorer.exe");
+        assert!(file_version(&explorer).unwrap().starts_with("10."));
+        assert_eq!(file_version(Path::new("no-such.exe")), None);
     }
 
     #[test]

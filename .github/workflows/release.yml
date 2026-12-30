@@ -191,6 +191,8 @@ jobs:
           $run = Start-Process "dist\$name-setup.exe" --quiet -Wait -PassThru
           if ($run.ExitCode) { throw "installing failed" }
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash "dist\$name.exe").Hash) { throw "another dust.exe was installed" }
+          $version = (Get-Item $exe).VersionInfo.FileVersionRaw.ToString(3)
+          if ($version -ne "${{ needs.version.outputs.version }}") { throw "dust.exe says it is $version" }
           foreach ($made in $menu, $entry) { if (-not (Test-Path $made)) { throw "missing: $made" } }
           $command = (Get-ItemProperty $entry).UninstallString
           if ($command -ne "`"$exe`" --uninstall") { throw "Windows would uninstall with: $command" }

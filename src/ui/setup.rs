@@ -5,11 +5,12 @@ use super::style::{self, colors, metrics, typography as ty};
 use super::{titlebar, widgets};
 use crate::install;
 use crate::settings::Prefs;
+use crate::update;
 use eframe::egui::{self, RichText, Sense, Ui, Vec2, ViewportCommand, vec2};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
-const SIZE: [f32; 2] = [420.0, 480.0];
+const SIZE: [f32; 2] = [420.0, 520.0];
 const SWITCH_WIDTH: f32 = 300.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,8 +29,8 @@ enum Step {
 struct Setup {
     job: Job,
     step: Step,
-    /// A copy is there already.
-    update: bool,
+    /// The version that was there when the window opened.
+    installed: Option<String>,
     desktop: bool,
     error: Option<String>,
     logo: egui::TextureHandle,
@@ -80,11 +81,11 @@ impl Setup {
         let prefs = Prefs::load();
         style::install_fonts(ctx);
         style::apply(ctx, prefs.theme.is_dark(ctx), prefs.accent);
-        Self { job, step: Step::Ask, update: install::installed(), desktop: false, error: None, logo: crate::icon::logo_texture(ctx) }
+        Self { job, step: Step::Ask, installed: install::installed(), desktop: false, error: None, logo: crate::icon::logo_texture(ctx) }
     }
 
-    fn start(&mut self, ctx: &egui::Context) {
-        let (job, desktop, ctx, (tx, rx)) = (self.job, self.desktop, ctx.clone(), channel());
+    fn start(&mut self, ctx: &egui::Context, job: Job) {
+        let (desktop, ctx, (tx, rx)) = (self.desktop, ctx.clone(), channel());
         self.error = None;
         self.step = Step::Working(rx);
         std::thread::spawn(move || {
@@ -98,12 +99,9 @@ impl Setup {
 
     fn ask(&mut self, ui: &mut Ui) {
         let p = colors();
-        let label = match self.job {
-            Job::Install if self.update => "Update dust",
-            Job::Install => "Install dust",
-            Job::Uninstall => "Uninstall dust",
-        };
-        if self.job == Job::Install && !self.update {
+        let installing = self.job == Job::Install;
+        let up_to_date = self.installed.as_ref().is_some_and(|v| !update::is_newer(update::CURRENT, v));
+        if installing && self.installed.is_none() {
             ui.allocate_ui(vec2(SWITCH_WIDTH, 0.0), |ui| {
                 if widgets::switch_row(ui, "Shortcut on the desktop", None, self.desktop, true).clicked() {
                     self.desktop = !self.desktop;
@@ -111,10 +109,20 @@ impl Setup {
             });
             ui.add_space(14.0);
         }
-        if widgets::pill(ui, label, None, true).clicked() {
-            self.start(ui.ctx());
+        if installing && up_to_date {
+            ui.label(RichText::new("dust is up to date.").color(p.text).font(ty::TITLE.font()));
+            ui.add_space(18.0);
+        } else if installing {
+            let label = if self.installed.is_some() { "Update dust" } else { "Install dust" };
+            if widgets::pill(ui, label, None, true).clicked() {
+                self.start(ui.ctx(), Job::Install);
+            }
+            ui.add_space(10.0);
         }
-        if self.job == Job::Uninstall {
+        if !installing || self.installed.is_some() {
+            if widgets::pill(ui, "Uninstall dust", None, !installing).clicked() {
+                self.start(ui.ctx(), Job::Uninstall);
+            }
             ui.add_space(10.0);
             ui.label(RichText::new("Your settings and history stay.").color(p.faint).font(ty::SMALL.font()));
         }
@@ -125,7 +133,11 @@ impl Setup {
     }
 
     fn done(&self, ui: &mut Ui, exe: Option<&PathBuf>) {
-        let said = if exe.is_some() { "dust is installed." } else { "dust is uninstalled." };
+        let said = match exe {
+            Some(_) if self.installed.is_some() => "dust is updated.",
+            Some(_) => "dust is installed.",
+            None => "dust is uninstalled.",
+        };
         ui.label(RichText::new(said).color(colors().text).font(ty::TITLE.font()));
         ui.add_space(18.0);
         if widgets::pill(ui, if exe.is_some() { "Open dust" } else { "Close" }, None, true).clicked() {
