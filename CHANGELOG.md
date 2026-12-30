@@ -5,7 +5,8 @@
 - Sync: when the sync folder was away as dust started, saving something to the Crate
   no longer wipes what this computer had saved there before; what's saved while it's
   away is kept if dust quits before it's back, and no daily backup is made of a Crate
-  that's missing it
+  that's missing it. The same while this computer's file there can't be read (locked,
+  or not downloaded from iCloud yet)
 - A speaker's name with line breaks in it can't change dust's settings
 - Local files: a music file the tag reader crashes on is skipped, as intended, instead
   of closing dust

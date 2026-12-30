@@ -38,14 +38,22 @@ impl App {
                 self.crates.store.log().fetch_from_icloud();
                 self.plays.log().fetch_from_icloud();
                 let stamp: Vec<_> = self.crates.store.log().stamp().into_iter().chain(self.plays.log().stamp()).collect();
-                if stamp != self.sync.stamp {
+                let changed = stamp != self.sync.stamp;
+                if changed || self.crates.store.unsettled() {
                     self.crates.store.reload();
+                }
+                if changed {
                     self.plays.reload();
                     self.send_heard();
                     self.sync.stamp = stamp;
                 }
-                self.sync.synced = Some(SystemTime::now());
-                self.sync.error = None;
+                if self.crates.store.unread() {
+                    let own = self.crates.store.log().own().unwrap_or_default();
+                    self.sync.error = Some(format!("Can't read {}", own.display()));
+                } else {
+                    self.sync.synced = Some(SystemTime::now());
+                    self.sync.error = None;
+                }
             } else {
                 self.sync.error = Some(format!("Can't reach {}", dir.dir.display()));
             }
@@ -55,16 +63,16 @@ impl App {
         self.copy_db_if_due();
         self.backup_if_due();
         let backups = self.crates.store.log().backups_dir();
-        let count = |dir: &Path| Crate::load(Log::new("crate", Some(dir), None)).entries().len();
+        let count = |dir: &Path| Crate::of_backup(dir).entries().len();
         self.sync.seen.refresh(self.sync.dir.as_ref(), backups.as_deref(), count);
     }
 
     /// Today's backup of the Crate and the history, if it isn't made yet. Not while
-    /// the sync folder is away: the Crate may be missing what's in it, and such
-    /// backups would push the good ones out.
+    /// the sync folder is away or this computer's file can't be read: the Crate may
+    /// be missing what's there, and such backups would push the good ones out.
     fn backup_if_due(&mut self) {
         let today = sync::backup_name(when::today(&when::zone()));
-        if self.sync.error.is_some() || self.sync.backed_up.as_deref() == Some(today.as_str()) {
+        if self.sync.error.is_some() || self.crates.store.unread() || self.sync.backed_up.as_deref() == Some(today.as_str()) {
             return;
         }
         let Some(root) = self.crates.store.log().backups_dir() else { return };
@@ -152,7 +160,7 @@ impl App {
     /// Bring back the Crate as it was in the backup in `dir`, and any plays missing
     /// from the history; what's there now is backed up first.
     pub(in crate::ui) fn restore_backup(&mut self, ctx: &egui::Context, dir: PathBuf) {
-        let backup_crate = Crate::load(Log::new("crate", Some(&dir), None));
+        let backup_crate = Crate::of_backup(&dir);
         let backup_plays = plays::read_backup(&dir);
         let now = jiff::Zoned::now().strftime("%Y-%m-%d before restoring %H.%M").to_string();
         let saved = self.crates.store.log().backups_dir().is_some_and(|root| self.write_backup(&root.join(now)));
@@ -415,7 +423,37 @@ mod tests {
         t.app.sync_tick(&ctx);
         let made = sync::backups(&backups);
         assert_eq!(made.len(), 1);
-        assert_eq!(Crate::load(Log::new("crate", Some(&made[0].1), None)).entries().len(), 1);
+        assert_eq!(Crate::of_backup(&made[0].1).entries().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_crate_that_cannot_be_read_is_read_and_backed_up_once_it_can() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("dust-sync-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let folder = SyncDir::new(&root, "Air-0001");
+        let mut t = crate::ui::app::testing::TestApp::new("");
+        let ctx = egui::Context::default();
+        let local = t.app.queues.dir().unwrap().to_path_buf();
+        let log = Log::new("crate", Some(&local), Some(&folder));
+        Crate::load(log.clone()).add("", Thing::Note, "", "from the folder");
+        let own = log.own().unwrap();
+        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o200)).unwrap();
+        t.app.crates.store = Crate::load(log);
+        t.app.sync = SyncState::new(Some(folder));
+        t.app.sync_tick(&ctx);
+        let backups = local.join("backups");
+        assert!(t.app.sync.error.is_some() && sync::backups(&backups).is_empty());
+        // Readable again, with the same size and time.
+        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o600)).unwrap();
+        t.app.sync.check_soon();
+        t.app.sync_tick(&ctx);
+        assert!(t.app.sync.error.is_none());
+        assert_eq!(t.app.crates.store.entries().len(), 1);
+        assert_eq!(Crate::of_backup(&sync::backups(&backups)[0].1).entries().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

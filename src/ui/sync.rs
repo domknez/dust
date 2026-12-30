@@ -86,12 +86,34 @@ impl Log {
 
     /// The lines of every file, each file's in order.
     pub fn read(&self) -> Vec<String> {
-        self.sources().iter().filter_map(|f| read_file(f)).flatten().collect()
+        self.read_all().0
+    }
+
+    /// The same, and whether this computer's file was among them: false when it
+    /// may hold lines that can't be read now (the sync folder away, the file locked
+    /// or still in iCloud), so it mustn't be written over.
+    pub fn read_all(&self) -> (Vec<String>, bool) {
+        let own = self.own();
+        // Asked before reading: a folder back only after that wasn't read.
+        let mut own_read = self.writable() && !own.as_deref().is_some_and(only_in_icloud);
+        let mut files = self.sources();
+        // Not listed: it isn't there, or the folder can't be listed.
+        if let Some(own) = own.as_ref().filter(|own| !files.contains(own)) {
+            files.push(own.clone());
+        }
+        let mut lines = Vec::new();
+        for file in files {
+            match read_file(&file) {
+                Some(read) => lines.extend(read),
+                None => own_read &= own.as_ref() != Some(&file),
+            }
+        }
+        (lines, own_read)
     }
 
     /// How many lines this computer's file has.
     pub fn own_lines(&self) -> usize {
-        self.own().and_then(|f| std::fs::read_to_string(f).ok()).map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count())
+        self.own().and_then(|f| read_file(&f)).map_or(0, |lines| lines.len())
     }
 
     /// The folder written to is there to write in. A sync folder that's gone (its
@@ -206,16 +228,22 @@ pub fn write_lines(file: &Path, lines: &[String]) -> bool {
 }
 
 /// The lines of one log file; None if it can't be read (an empty list if it's
-/// not there).
+/// not there). Damaged bytes only cost the lines they're in.
 pub fn read_file(file: &Path) -> Option<Vec<String>> {
-    match std::fs::read_to_string(file) {
-        Ok(text) => Some(text.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
+    match std::fs::read(file) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(e) => {
             log_warn!("could not read {}: {e}", file.display());
             None
         }
     }
+}
+
+/// Whether iCloud Drive keeps `file` only in the cloud (see [`Log::fetch_from_icloud`]).
+fn only_in_icloud(file: &Path) -> bool {
+    let Some(name) = file.file_name() else { return false };
+    !file.exists() && file.with_file_name(format!(".{}.icloud", name.to_string_lossy())).exists()
 }
 
 /// `<name>-*.jsonl` in `dir`.

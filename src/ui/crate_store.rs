@@ -12,6 +12,7 @@ use crate::player::saved::{decode_track, encode_track};
 use crate::ui::sync::Log;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// This computer's file is rewritten once it has this many more lines than entries.
 const SLACK: usize = 200;
@@ -232,22 +233,33 @@ pub struct Crate {
     /// is written afresh, with what it already held, before it is read again, so
     /// neither is lost.
     unsaved: bool,
+    /// This computer's file couldn't be read: it may hold entries missing here, so
+    /// it isn't written over until it can be.
+    unread: bool,
 }
 
 impl Crate {
     /// The Crate in `log`: every computer's changes, in time order, and those from
     /// an earlier run that couldn't be written then.
     pub fn load(log: Log) -> Self {
-        let mut read = log.read();
+        let (mut read, own_read) = log.read_all();
         let pending = log.pending();
         let waiting = !pending.is_empty();
         read.extend(pending);
         let mut store = Self::from_lines(log, &read);
+        store.unread = !own_read;
         if waiting {
             store.unsaved = true;
             store.rewrite();
         }
         store
+    }
+
+    /// The Crate in the backup in `dir`, which is only read.
+    pub fn of_backup(dir: &Path) -> Self {
+        let log = Log::new("crate", Some(dir), None);
+        let read = log.read();
+        Self::from_lines(log, &read)
     }
 
     fn from_lines(log: Log, read: &[String]) -> Self {
@@ -280,6 +292,17 @@ impl Crate {
         self.unsaved = true;
         self.rewrite();
         self.reload();
+    }
+
+    /// This computer's file couldn't be read, so entries may be missing here.
+    pub fn unread(&self) -> bool {
+        self.unread
+    }
+
+    /// Something is still to be read or written: worth a [`reload`](Self::reload)
+    /// even if no file changed.
+    pub fn unsettled(&self) -> bool {
+        self.unread || self.unsaved
     }
 
     pub fn log(&self) -> &Log {
@@ -344,7 +367,7 @@ impl Crate {
         let at = crate::clock::unix_now();
         let line = change.encode(at).to_string();
         self.apply(at, change);
-        if self.unsaved || self.lines + 1 > self.entries.len() + self.removed.len() + SLACK {
+        if self.unsettled() || self.lines + 1 > self.entries.len() + self.removed.len() + SLACK {
             self.rewrite();
         } else if self.log.append(&line) {
             self.lines += 1;
@@ -406,14 +429,16 @@ impl Crate {
     /// Write this computer's file afresh. After a change that couldn't be written,
     /// the file may hold entries never read here (the sync folder was away when
     /// dust started): they are taken in first, not written over. While it can't be
-    /// written, what's here waits next to the settings, for after a restart too.
+    /// read or written, what's here waits next to the settings, for after a restart
+    /// too.
     fn rewrite(&mut self) {
-        if self.unsaved {
-            let mut lines = self.log.read();
+        if self.unsettled() {
+            let (mut lines, own_read) = self.log.read_all();
             lines.extend(self.lines());
             *self = Crate::from_lines(std::mem::take(&mut self.log), &lines);
+            self.unread = !own_read;
         }
-        self.unsaved = !self.log.rewrite(&self.lines());
+        self.unsaved = self.unread || !self.log.rewrite(&self.lines());
         if self.unsaved {
             self.log.set_pending(&self.lines());
         } else {
@@ -572,6 +597,76 @@ mod tests {
         for dir in [away, local] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        use crate::ui::sync::SyncDir;
+        use std::os::unix::fs::PermissionsExt;
+        let (root, away, local) = (dir("locked"), dir("locked-away"), dir("locked-local"));
+        std::fs::create_dir_all(&root).unwrap();
+        let open = || Crate::load(Log::new("crate", Some(&local), Some(&SyncDir::new(&root, "Air-0001"))));
+        let old = open().add("deezer", Thing::Track(track(1)), "", "");
+        let own = open().log().own().unwrap();
+        let readable = |yes: bool| {
+            std::fs::set_permissions(&own, std::fs::Permissions::from_mode(if yes { 0o600 } else { 0o200 })).unwrap();
+        };
+        // Started with the folder away; it comes back, but the file can't be read yet.
+        std::fs::rename(&root, &away).unwrap();
+        let mut c = open();
+        let new = c.add("deezer", Thing::Track(track(2)), "", "");
+        std::fs::rename(&away, &root).unwrap();
+        readable(false);
+        c.reload();
+        assert!(c.unread() && c.get(&new).is_some());
+        // Nor by a run that starts while it can't be read.
+        let mut c = open();
+        let newer = c.add("deezer", Thing::Track(track(3)), "", "");
+        assert!(!c.log().pending().is_empty(), "the changes wait");
+        readable(true);
+        c.reload();
+        for c in [&c, &open()] {
+            assert!([&old, &new, &newer].iter().all(|id| c.get(id).is_some()), "all there once it can be read");
+        }
+        assert!(!c.unsettled() && c.log().pending().is_empty());
+        for dir in [root, local] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_file_still_in_icloud_is_not_written_over() {
+        use crate::ui::sync::SyncDir;
+        let (root, local) = (dir("icloud"), dir("icloud-local"));
+        std::fs::create_dir_all(&root).unwrap();
+        let open = || Crate::load(Log::new("crate", Some(&local), Some(&SyncDir::new(&root, "Air-0001"))));
+        let old = open().add("deezer", Thing::Track(track(1)), "", "");
+        let own = open().log().own().unwrap();
+        let placeholder = own.with_file_name(format!(".{}.icloud", own.file_name().unwrap().to_string_lossy()));
+        std::fs::rename(&own, &placeholder).unwrap();
+        let mut c = open();
+        let new = c.add("deezer", Thing::Track(track(2)), "", "");
+        assert!(!own.exists(), "nothing is written beside it");
+        std::fs::rename(&placeholder, &own).unwrap();
+        c.reload();
+        assert!(c.get(&old).is_some() && c.get(&new).is_some());
+        for dir in [root, local] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_damaged_line_costs_only_itself() {
+        let dir = dir("damaged");
+        let id = Crate::load(log(&dir)).add("deezer", Thing::Track(track(1)), "", "");
+        let own = log(&dir).own().unwrap();
+        let mut bytes = b"{\"op\":\"add\xff\n".to_vec();
+        bytes.extend(std::fs::read(&own).unwrap());
+        std::fs::write(&own, bytes).unwrap();
+        let c = Crate::load(log(&dir));
+        assert!(!c.unread() && c.get(&id).is_some());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
