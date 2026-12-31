@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 /// Timed choices, in minutes.
 const MINUTES: [u64; 4] = [15, 30, 45, 60];
 const MENU_WIDTH: f32 = 316.0;
+/// The ⋯ icon's size.
+const MORE_ICON: f32 = 18.0;
 const RING: f32 = 84.0;
 const CHOICE_HEIGHT: f32 = 40.0;
 const GAP: f32 = 8.0;
@@ -45,10 +47,10 @@ impl App {
     /// ⋯ button with its menu; in front of it, the sleep timer's chip while one runs.
     pub(in crate::ui) fn more_button(&self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
         let p = colors();
-        let sleep = st.sleep.filter(|s| !matches!(s, Sleep::At(at) if *at <= Instant::now()));
+        let sleep = running(st);
         let choice = sleep.and(self.sleep_choice);
         let menu_id = Id::unique("more-menu");
-        let resp = widgets::icon_button(ui, Icon::More, 18.0, p.dim).on_hover_text("More");
+        let resp = widgets::icon_button(ui, Icon::More, MORE_ICON, p.dim).on_hover_text("More");
         let mut pick = None;
         let popup = egui::Popup::menu(&resp).id(menu_id).width(MENU_WIDTH).frame(widgets::popover_frame(ui.ctx()));
         // Stays open for clicks inside (the ring, the note); choices close it.
@@ -68,11 +70,7 @@ impl App {
                 ui.ctx().request_repaint_after(Duration::from_secs(1));
             }
         });
-        if let Some(s) = sleep {
-            let label = match s {
-                Sleep::At(at) => short_left(at),
-                end => end_word(end).unwrap_or("end").to_lowercase(),
-            };
+        if let Some(label) = sleep.map(chip_label) {
             if sleep_chip(ui, &label).on_hover_text("Sleep timer").clicked() {
                 egui::Popup::toggle_id(ui.ctx(), menu_id);
             }
@@ -81,6 +79,30 @@ impl App {
         }
         acts.extend(pick.map(Action::Sleep));
     }
+}
+
+/// The sleep timer that's running, if one is.
+fn running(st: &Status) -> Option<Sleep> {
+    st.sleep.filter(|s| !matches!(s, Sleep::At(at) if *at <= Instant::now()))
+}
+
+/// What the chip says: the time left, or what it stops at the end of.
+fn chip_label(sleep: Sleep) -> String {
+    match sleep {
+        Sleep::At(at) => short_left(at),
+        end => end_word(end).unwrap_or("end").to_lowercase(),
+    }
+}
+
+fn chip_width(ui: &Ui, label: &str) -> f32 {
+    ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), colors().accent).size().x + 30.0
+}
+
+/// How wide [`App::more_button`] is, with the chip in front of it while a timer runs
+/// (`spacing` between them).
+pub(in crate::ui) fn more_width(ui: &Ui, st: &Status, spacing: f32) -> f32 {
+    let chip = running(st).map_or(0.0, |s| spacing + chip_width(ui, &chip_label(s)));
+    widgets::icon_button_width(MORE_ICON) + chip
 }
 
 /// Ring, time left and the choices. Returns a new choice (None = turn off).
@@ -196,15 +218,14 @@ fn ring(painter: &egui::Painter, center: egui::Pos2, radius: f32, share: f32) {
 /// Stopwatch and time left, in the accent colour.
 fn sleep_chip(ui: &mut Ui, label: &str) -> egui::Response {
     let p = colors();
-    let text = ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), p.accent).size().x;
-    let (rect, resp) = ui.allocate_exact_size(vec2(text + 30.0, 30.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(chip_width(ui, label), 30.0), Sense::click());
     widgets::button_named(&resp, &format!("Sleep timer: {label}"));
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), p.hover);
     }
     let icon = Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), Vec2::splat(14.0));
     icons::paint(ui.painter(), icon, Icon::Timer, p.accent);
-    text_left(ui.painter(), pos2(rect.left() + 24.0, rect.center().y), label, ty::META, p.accent, text + 2.0);
+    text_left(ui.painter(), pos2(rect.left() + 24.0, rect.center().y), label, ty::META, p.accent, rect.width() - 28.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

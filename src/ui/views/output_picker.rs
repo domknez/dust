@@ -9,10 +9,15 @@ use crate::ui::style::{colors, radius, typography as ty};
 use crate::ui::widgets::{self, text_left};
 use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 
-const BUTTON_HEIGHT: f32 = 30.0;
+/// The button's height, and its width with only the icon.
+pub(in crate::ui) const BUTTON_HEIGHT: f32 = 30.0;
 /// What playing on this computer is called.
 pub const LOCAL: &str = if cfg!(target_os = "macos") { "This Mac's speakers" } else { "This computer's speakers" };
 const LABEL_MAX_WIDTH: f32 = 140.0;
+/// Below this, the speaker's name is left out and only its icon shows.
+const LABEL_MIN_WIDTH: f32 = 40.0;
+/// Room after the speaker's name, to the button's edge.
+const LABEL_PAD: f32 = 10.0;
 const MENU_WIDTH: f32 = 320.0;
 const ROW_HEIGHT: f32 = 58.0;
 /// The volume under the playing output.
@@ -28,18 +33,15 @@ impl App {
     }
 
     /// AirPlay icon opening the menu; while a speaker plays, an outlined lime button
-    /// with its name.
-    pub(in crate::ui) fn output_button(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
+    /// with its name, cut short to fit in `room` (left out where too little is left).
+    pub(in crate::ui) fn output_button(&mut self, ui: &mut Ui, st: &Status, room: f32, acts: &mut Actions) {
         let p = colors();
         let current = st.output.as_str();
         let remote = current != Output::Local.name();
         let name = current.to_lowercase();
-        let label_width = if remote {
-            ui.painter().layout_no_wrap(name.clone(), ty::META.font(), p.accent).size().x.min(LABEL_MAX_WIDTH) + 10.0
-        } else {
-            0.0
-        };
-        let (rect, resp) = ui.allocate_exact_size(vec2(BUTTON_HEIGHT + label_width, BUTTON_HEIGHT), Sense::click());
+        let label = if remote { label_width(ui, &name, room) } else { None };
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(BUTTON_HEIGHT + label.map_or(0.0, |w| w + LABEL_PAD), BUTTON_HEIGHT), Sense::click());
         widgets::button_named(&resp, &format!("Play on: {current}"));
         let corner = CornerRadius::same(radius::ROW);
         if resp.hovered() {
@@ -57,10 +59,13 @@ impl App {
         };
         let icon = Rect::from_center_size(pos2(rect.left() + BUTTON_HEIGHT / 2.0, rect.center().y), Vec2::splat(15.0));
         icons::paint(ui.painter(), icon, Icon::AirPlay, color);
-        if remote {
-            text_left(ui.painter(), pos2(rect.left() + 28.0, rect.center().y), &name, ty::META, p.accent, LABEL_MAX_WIDTH);
+        if let Some(width) = label {
+            text_left(ui.painter(), pos2(rect.left() + 28.0, rect.center().y), &name, ty::META, p.accent, width);
         }
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if remote && label.is_none_or(|w| w < text_width(ui, &name)) {
+            resp = resp.on_hover_text(current);
+        }
         // Opening the menu searches again, so a speaker that went missing (sleep,
         // network change) turns up within a second or two.
         if resp.clicked() {
@@ -155,4 +160,22 @@ impl App {
         }
         !current && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
+}
+
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), ty::META.font(), colors().accent).size().x
+}
+
+/// How wide the speaker's name is drawn in a button with `room` for all of it: its
+/// own width, cut short to fit, or None when too little would be left of it.
+fn label_width(ui: &Ui, name: &str, room: f32) -> Option<f32> {
+    let width = text_width(ui, name).min(LABEL_MAX_WIDTH).min(room - BUTTON_HEIGHT - LABEL_PAD);
+    (width >= LABEL_MIN_WIDTH).then_some(width)
+}
+
+/// The widest the button gets: the icon and the speaker's whole name, up to the most
+/// that's shown of it.
+pub(in crate::ui) fn output_button_width(ui: &Ui, st: &Status) -> f32 {
+    let remote = st.output != Output::Local.name();
+    BUTTON_HEIGHT + if remote { text_width(ui, &st.output.to_lowercase()).min(LABEL_MAX_WIDTH) + LABEL_PAD } else { 0.0 }
 }

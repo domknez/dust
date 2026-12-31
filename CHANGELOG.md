@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Player bar: a long speaker name or a narrow window no longer pushes the buttons on the
+  right over the track's length. The name is cut short to fit, the whole of it on hover
+
 ## 0.67.0 (2026-12-30)
 
 - Windows: an installer, `dust-…-windows-x64-setup.exe`. The zip stays, for a copy that

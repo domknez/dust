@@ -11,6 +11,8 @@ use crate::ui::radio_song::{self, Lookup};
 use crate::ui::state::{Coll, View};
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
+use crate::ui::views::output_picker;
+use crate::ui::views::sleep_timer;
 use crate::ui::widgets::{self, NowPlayingMenu, NowPlayingOffer, TrackMenu, text_left};
 use eframe::egui::{self, Align2, PopupCloseBehavior, Rect, RectAlign, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use std::time::Duration;
@@ -21,6 +23,15 @@ const LEFT_MAX: f32 = 280.0;
 const RIGHT_SHARE: f32 = 0.27;
 const RIGHT_MAX: f32 = 340.0;
 const VOLUME_WIDTH: f32 = 64.0;
+const VOLUME_ICON: f32 = 16.0;
+/// Gap between the buttons on the right, and between the columns.
+const SPACING: f32 = 4.0;
+const COLUMN_GAP: f32 = 20.0;
+/// The full screen, lyrics and queue buttons.
+const TOGGLE: f32 = 32.0;
+/// The least the middle keeps when the right column grows for a speaker's name: the
+/// transport, both times and some progress bar.
+const CENTER_MIN: f32 = TRANSPORT_WIDTH + 14.0 + 2.0 * TIME_WIDTH + 120.0;
 /// Shuffle, previous, play/pause, next and repeat.
 const TRANSPORT_WIDTH: f32 = 204.0;
 /// The podcast speed menu.
@@ -35,18 +46,28 @@ impl App {
         let full = ui.max_rect();
         ui.painter().hline(full.x_range(), full.top(), egui::Stroke::new(1.0, colors().line));
         let left = Rect::from_min_max(full.min, pos2(full.left() + (full.width() * LEFT_SHARE).min(LEFT_MAX), full.bottom()));
-        let right = Rect::from_min_max(pos2(full.right() - (full.width() * RIGHT_SHARE).min(RIGHT_MAX), full.top()), full.max);
-        let center = Rect::from_min_max(pos2(left.right() + 20.0, full.top()), pos2(right.left() - 20.0, full.bottom()));
+        // A speaker still playing keeps its button, to switch back from it.
+        let output = self.prefs.airplay || st.output != crate::output::Output::Local.name();
+        let buttons = self.buttons_width(ui, st);
+        // Never narrower than its buttons, and wider for a speaker's whole name while
+        // the middle keeps room for its times.
+        let least = volume_width() + buttons + if output { SPACING + output_picker::BUTTON_HEIGHT } else { 0.0 };
+        let wanted = if output { least - output_picker::BUTTON_HEIGHT + output_picker::output_button_width(ui, st) } else { least };
+        let most = full.width() - left.width() - 2.0 * COLUMN_GAP - CENTER_MIN;
+        let width = (full.width() * RIGHT_SHARE).min(RIGHT_MAX).max(least).max(wanted.min(most));
+        let right = Rect::from_min_max(pos2(full.right() - width, full.top()), full.max);
+        let center = Rect::from_min_max(pos2(left.right() + COLUMN_GAP, full.top()), pos2(right.left() - COLUMN_GAP, full.bottom()));
 
         self.now_playing(ui, left, st, acts);
         ui.scope_builder(UiBuilder::new().max_rect(center), |ui| self.transport_row(ui, center, st, acts));
         ui.scope_builder(UiBuilder::new().max_rect(right).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = SPACING;
             self.volume(ui, st, acts);
             ui.add_space(6.0);
-            // A speaker still playing keeps its button, to switch back from it.
-            if self.prefs.airplay || st.output != crate::output::Output::Local.name() {
-                self.output_button(ui, st, acts);
+            if output {
+                // The speaker's name gets what the buttons beside it leave.
+                let room = ui.available_width() - SPACING - buttons;
+                self.output_button(ui, st, room, acts);
             }
             // ⋯ (sleep timer, mini player), with the timer's countdown in front of it.
             self.more_button(ui, st, acts);
@@ -69,14 +90,25 @@ impl App {
         }
     }
 
+    /// How wide the buttons left of the speaker's are, with the gaps between them.
+    fn buttons_width(&self, ui: &Ui, st: &Status) -> f32 {
+        let mut width = sleep_timer::more_width(ui, st, SPACING) + 2.0 * (SPACING + TOGGLE);
+        if st.track.as_ref().is_some_and(Track::is_episode) {
+            width += SPACING + speed_width(ui, &speed_label(self.prefs.podcast_speed));
+        }
+        if self.prefs.lyrics {
+            width += SPACING + TOGGLE;
+        }
+        width
+    }
+
     /// "1.5×": how fast episodes play; a click picks another speed.
     fn speed_button(&self, ui: &mut Ui, acts: &mut Actions) {
         let p = colors();
         let speed = self.prefs.podcast_speed;
         let label = speed_label(speed);
         let color = if speed == 1.0 { p.dim } else { p.accent };
-        let width = ui.painter().layout_no_wrap(label.clone(), ty::META.font(), color).size().x;
-        let (rect, resp) = ui.allocate_exact_size(vec2(width + 16.0, 30.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(speed_width(ui, &label), 30.0), Sense::click());
         widgets::button_named(&resp, &format!("Podcast speed: {label}"));
         if resp.hovered() {
             ui.painter().rect_filled(rect, egui::CornerRadius::same(radius::ROW), p.hover);
@@ -370,7 +402,7 @@ impl App {
     fn volume(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
         let volume = self.volume_slider(ui, st, VOLUME_WIDTH, acts);
         let muted = volume <= 0.001;
-        if widgets::icon_button(ui, if muted { Icon::Mute } else { Icon::Volume }, 16.0, colors().dim)
+        if widgets::icon_button(ui, if muted { Icon::Mute } else { Icon::Volume }, VOLUME_ICON, colors().dim)
             .on_hover_text(if muted { "Unmute" } else { "Mute" })
             .clicked()
         {
@@ -433,7 +465,7 @@ fn mode_button(ui: &mut Ui, icon: Icon, on: bool) -> egui::Response {
 /// Queue / lyrics: a raised square behind the icon while its panel or page is open.
 fn toggle_button(ui: &mut Ui, icon: Icon, on: bool) -> egui::Response {
     let p = colors();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(TOGGLE), egui::Sense::click());
     widgets::button_named(&resp, "");
     if on {
         ui.painter().rect_filled(rect, egui::CornerRadius::same(radius::ROW), p.raised);
@@ -453,6 +485,15 @@ fn wave_seed(id: &TrackId) -> u64 {
 }
 
 /// "1.5×", "1×".
+/// The volume's slider and button, and the gap before what's left of them.
+fn volume_width() -> f32 {
+    VOLUME_WIDTH + SPACING + widgets::icon_button_width(VOLUME_ICON) + 6.0
+}
+
+fn speed_width(ui: &Ui, label: &str) -> f32 {
+    ui.painter().layout_no_wrap(label.to_string(), ty::META.font(), colors().dim).size().x + 16.0
+}
+
 pub fn speed_label(speed: f32) -> String {
     format!("{speed}×")
 }
@@ -487,6 +528,50 @@ fn radio_song_menu(shown: &egui::Response, st: &Status, acts: &mut Actions) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::app::testing::{TestApp, track};
+
+    /// The rects of what can be clicked in the player bar of a `width` wide window.
+    fn bar(t: &mut TestApp, st: &Status, width: f32) -> Vec<Rect> {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, metrics::PLAYER_BAR_HEIGHT));
+        let mut acts = Actions::default();
+        for _ in 0..2 {
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let mut out = t.ctx.clone().run_ui(input, |ui| t.app.player_bar(ui, st, &mut acts));
+            out.textures_delta.clear();
+        }
+        t.ctx.viewport(|v| {
+            v.prev_pass.widgets.layers().flat_map(|(_, w)| w.iter()).filter(|w| w.sense.senses_click()).map(|w| w.rect).collect()
+        })
+    }
+
+    #[test]
+    fn a_long_speaker_name_never_runs_into_the_times() {
+        let mut t = TestApp::new("lyrics=true\nairplay=true");
+        let mut st = Status { track: Some(track(1, true)), ..Default::default() };
+        for speaker in ["Kitchen", "WiiM Living Room Speaker in the Big Room"] {
+            st.output = speaker.to_string();
+            for width in [metrics::MIN_WINDOW_SIZE[0], 900.0, 1180.0, 1600.0] {
+                let rects = bar(&mut t, &st, width);
+                for (i, a) in rects.iter().enumerate() {
+                    for b in &rects[i + 1..] {
+                        assert!(a.intersect(*b).area() < 1.0, "{speaker} at {width}: {a:?} and {b:?} overlap");
+                    }
+                }
+                assert!(rects.iter().all(|r| r.left() >= 0.0 && r.right() <= width + 0.5), "{speaker} at {width}: in the window");
+                // The seek bar, where there's room for it and the times: the first wider
+                // than a button in the middle (the volume's slider isn't).
+                let middle = (width * LEFT_SHARE).min(LEFT_MAX);
+                let wide = rects.iter().copied().filter(|r| r.left() > middle && r.width() > VOLUME_WIDTH);
+                let Some(seek) = wide.min_by(|a, b| a.left().total_cmp(&b.left())) else {
+                    assert!(width < 1000.0, "{speaker} at {width}: a seek bar");
+                    continue;
+                };
+                let end_time = seek.right() + 10.0 + TIME_WIDTH;
+                let first = rects.iter().filter(|r| r.left() > seek.right()).map(|r| r.left()).fold(f32::INFINITY, f32::min);
+                assert!(first >= end_time, "{speaker} at {width}: a button at {first}, the time ends at {end_time}");
+            }
+        }
+    }
 
     #[test]
     fn each_track_keeps_its_waveform() {
