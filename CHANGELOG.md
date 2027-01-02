@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.70.0 (2027-01-02)
+
 - Sidebar: an icon for each page, and no more shortcuts or track counts beside them. Its
   rows are closer together and Search is gone from it (the search field is on every
   page), so more playlists show
