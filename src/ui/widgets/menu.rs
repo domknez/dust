@@ -114,31 +114,39 @@ pub fn menu_row(ui: &mut Ui, icon: Option<Icon>, title: &str, subtitle: Option<&
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A setting that's on or off: title, optional subtitle and a switch at the right.
-/// Greyed out and not clickable unless `enabled`.
-pub fn switch_row(ui: &mut Ui, title: &str, subtitle: Option<&str>, on: bool, enabled: bool) -> Response {
+/// A setting that's on or off: optional icon, title, optional subtitle (on two lines
+/// when it's long) and a switch at the right. Greyed out and not clickable unless
+/// `enabled`.
+pub fn switch_row(ui: &mut Ui, icon: Option<Icon>, title: &str, subtitle: Option<&str>, on: bool, enabled: bool) -> Response {
     let p = colors();
-    let height = if subtitle.is_some() { 50.0 } else { 38.0 };
+    let indent = if icon.is_some() { 38.0 } else { 10.0 };
+    let width = ui.available_width() - 62.0 - indent;
+    let (title_color, sub_color) = if enabled { (p.text, p.faint) } else { (p.faint, p.faint) };
+    let sub = subtitle.map(|sub| {
+        let mut job = egui::text::LayoutJob::simple(sub.to_string(), ty::CAPTION.font(), sub_color, width.max(1.0));
+        job.wrap.max_rows = 2;
+        ui.painter().layout_job(job)
+    });
+    let height = match &sub {
+        Some(sub) => 50.0 + sub.size().y - sub.size().y / sub.rows.len() as f32,
+        None => 38.0,
+    };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
     resp.widget_info(|| WidgetInfo::selected(Role::Switch, enabled, on, all_said(&[title, subtitle.unwrap_or_default()])));
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(radius::CONTROL - 1), p.raised);
     }
-    let x = rect.left() + 10.0;
-    let width = rect.right() - x - 62.0;
-    let (title_color, sub_color) = if enabled { (p.text, p.faint) } else { (p.faint, p.faint) };
-    match subtitle {
+    let x = rect.left() + indent;
+    if let Some(icon) = icon {
+        let at = egui::Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
+        icons::paint(ui.painter(), at, icon, if enabled { p.dim } else { p.faint });
+    }
+    match sub {
         Some(sub) => {
-            let title = super::TextLine { text: title, style: ty::ITEM, color: title_color };
-            super::two_lines(
-                ui.painter(),
-                x,
-                rect.center().y,
-                width,
-                title,
-                super::TextLine { text: sub, style: ty::CAPTION, color: sub_color },
-            );
+            text_left(ui.painter(), pos2(x, rect.top() + 25.0 - super::TITLE_ABOVE), title, ty::ITEM, title_color, width);
+            let half_line = sub.size().y / sub.rows.len() as f32 / 2.0;
+            ui.painter().galley(pos2(x, rect.top() + 25.0 + super::SUBTITLE_BELOW - half_line), sub, sub_color);
         }
         None => {
             text_left(ui.painter(), pos2(x, rect.center().y), title, ty::ITEM, title_color, width);

@@ -103,7 +103,7 @@ impl Setup {
         let up_to_date = self.installed.as_ref().is_some_and(|v| !update::is_newer(update::CURRENT, v));
         if installing && self.installed.is_none() {
             ui.allocate_ui(vec2(SWITCH_WIDTH, 0.0), |ui| {
-                if widgets::switch_row(ui, "Shortcut on the desktop", None, self.desktop, true).clicked() {
+                if widgets::switch_row(ui, None, "Shortcut on the desktop", None, self.desktop, true).clicked() {
                     self.desktop = !self.desktop;
                 }
             });

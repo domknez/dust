@@ -40,15 +40,15 @@ pub const TRACK_ROW: f32 = 52.0;
 pub const ALBUM_ROW: f32 = 40.0;
 pub const POPULAR_ROW: f32 = 46.0;
 pub const QUEUE_ROW: f32 = 52.0;
-pub const SIDEBAR_PLAYLIST_ROW: f32 = 32.0;
-pub const NAV_ROW: f32 = 32.0;
+pub const SIDEBAR_PLAYLIST_ROW: f32 = 29.0;
+pub const NAV_ROW: f32 = 29.0;
 pub const ACCOUNT_CARD: f32 = 50.0;
 
 // Artwork (points on screen)
 pub const TRACK_ART: f32 = 40.0;
 pub const LIST_ART: f32 = 36.0;
 /// Playlist artwork in the sidebar.
-pub const SIDEBAR_ART: f32 = 18.0;
+pub const SIDEBAR_ART: f32 = 20.0;
 pub const NOW_PLAYING_ART: f32 = 56.0;
 pub const HEADER_ART: f32 = 200.0;
 /// A list's artwork when the page is narrow.

@@ -81,7 +81,7 @@ impl App {
             };
 
             if popular > 0 {
-                caption(ui, left.min, "POPULAR");
+                caption(ui, left.min, "Popular");
                 let columns = Columns::popular(left.left(), left.width());
                 let liked = |id: &TrackId| self.library.likes.likes.tracks.contains(id);
                 let table = Table {
@@ -109,7 +109,7 @@ impl App {
                 }
             }
             if !discography.is_empty() {
-                caption(ui, right.min, "DISCOGRAPHY");
+                caption(ui, right.min, "Discography");
                 let mut labels: Vec<&str> = discography.iter().map(|(tab, _)| *tab).collect();
                 labels.push("Timeline");
                 if let Some(i) = tabs(ui, pos2(right.right(), right.top() + 10.0), &labels, tab) {
@@ -289,9 +289,9 @@ fn top_tracks(artist: &ArtistView) -> Coll {
     }
 }
 
-/// Mono uppercase caption at the top left of a column.
+/// A column's title, at its top left.
 fn caption(ui: &Ui, at: egui::Pos2, text: &str) {
-    text_left(ui.painter(), at + vec2(0.0, 10.0), text, ty::OVERLINE, colors().dim, 200.0);
+    text_left(ui.painter(), at + vec2(0.0, 10.0), text, ty::SECTION_TITLE, colors().text, 200.0);
 }
 
 /// Small mono tabs, right-aligned at `right_top`; returns the one clicked.

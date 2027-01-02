@@ -184,15 +184,15 @@ impl App {
         let syncing = self.prefs.sync_folder.clone();
         let open_id = ui.make_persistent_id("sync-places-open");
         let mut places_open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) || syncing.is_some();
-        let local_sub = format!("Backed up here every day, the last {} kept", sync::BACKUPS);
-        if widgets::menu_row(ui, None, "Keep on this computer only", Some(&local_sub), syncing.is_none(), p.text).clicked()
+        let local_sub = format!("Backed up daily, the last {} kept", sync::BACKUPS);
+        if widgets::menu_row(ui, Some(Icon::Computer), "Keep on this computer only", Some(&local_sub), syncing.is_none(), p.text).clicked()
             && syncing.is_some()
         {
             acts.push(Action::SyncFolder(None));
             places_open = false;
         }
-        let sync_sub = "The same Crate and history on every computer";
-        if widgets::menu_row(ui, None, "Sync through a folder", Some(sync_sub), syncing.is_some(), p.text).clicked() {
+        let sync_sub = "The same on every computer";
+        if widgets::menu_row(ui, Some(Icon::Folder), "Sync through a folder", Some(sync_sub), syncing.is_some(), p.text).clicked() {
             places_open = !places_open || syncing.is_some();
         }
         ui.data_mut(|d| d.insert_temp(open_id, places_open));
@@ -204,10 +204,10 @@ impl App {
             self.sync_status(ui);
         }
         ui.add_space(6.0);
-        if widgets::menu_row(ui, None, "Copy Crate as Markdown", Some("A list to paste anywhere"), false, p.text).clicked() {
+        if widgets::menu_row(ui, Some(Icon::Copy), "Copy Crate as Markdown", None, false, p.text).clicked() {
             acts.push(Action::ExportCrate(Export::Markdown));
         }
-        if widgets::menu_row(ui, None, "Save Crate as JSON", Some("Into your Downloads folder"), false, p.text).clicked() {
+        if widgets::menu_row(ui, Some(Icon::Download), "Save Crate as JSON", None, false, p.text).clicked() {
             acts.push(Action::ExportCrate(Export::Json));
         }
         self.backup_list(ui, acts);
@@ -297,14 +297,14 @@ impl App {
         }
         let open_id = ui.make_persistent_id("backups-open");
         let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-        let sub = "Puts the Crate back as it was that day";
+        let sub = "What's there now is backed up first";
         if widgets::menu_row(ui, Some(Icon::Refresh), "Restore a backup…", Some(sub), false, p.text).clicked() {
             ui.data_mut(|d| d.insert_temp(open_id, !open));
         }
         if open {
             ui.indent("backups", |ui| {
                 for backup in backups {
-                    let sub = format!("{} in Crate · what's there now is backed up first", backup.entries);
+                    let sub = format!("{} in Crate", backup.entries);
                     if widgets::menu_row(ui, None, &backup.name, Some(&sub), false, p.text).clicked() {
                         acts.push(Action::RestoreBackup(backup.path.clone()));
                         ui.data_mut(|d| d.insert_temp(open_id, false));

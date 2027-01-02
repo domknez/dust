@@ -213,6 +213,13 @@ impl App {
             }
             let text = Rect::from_min_max(pos2(x, area.center().y - 20.0), pos2(x + used, area.center().y + 20.0));
             widgets::track_details(ui, text, ui.scope_id().with("now-playing-details"), track);
+        } else {
+            let art = Rect::from_min_size(pos2(area.left(), area.center().y - art_size / 2.0), Vec2::splat(art_size));
+            widgets::cover(ui, &mut self.covers, None, metrics::NOW_PLAYING_PX, art, radius::ROW);
+            if st.state != State::Loading {
+                let at = pos2(art.right() + 14.0, area.center().y);
+                text_left(ui.painter(), at, "Nothing playing", ty::SECONDARY, colors().dim, area.right() + COLUMN_GAP / 2.0 - at.x);
+            }
         }
         if st.state == State::Loading {
             let spot = Rect::from_center_size(pos2(area.left() + art_size / 2.0, area.center().y), Vec2::splat(art_size));

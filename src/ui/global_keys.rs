@@ -1,9 +1,10 @@
 //! Global shortcuts: play/pause, next, previous, love and don't play this, from
 //! any app while dust is in the background. Off unless turned on (Settings →
-//! General); on Linux they need X11.
+//! Shortcuts); on Linux they need X11.
 
 use super::app::App;
 use super::notify::{self, Notice};
+use super::style::icons::Icon;
 use crate::model::{BanEntry, Likeable, Track};
 use crate::player::{Cmd, Status};
 use eframe::egui;
@@ -62,6 +63,16 @@ impl GlobalKey {
 
     fn hotkey(self) -> HotKey {
         HotKey::new(Some(MODIFIERS), self.code())
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            GlobalKey::Toggle => Icon::Play,
+            GlobalKey::Next => Icon::Next,
+            GlobalKey::Previous => Icon::Prev,
+            GlobalKey::Love => Icon::HeartOutline,
+            GlobalKey::DontPlay => Icon::Ban,
+        }
     }
 
     pub fn label(self) -> &'static str {

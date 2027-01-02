@@ -273,7 +273,7 @@ local files** in the account menu forgets them (the files stay as they are).
   particles in the macOS menu bar or the Windows / Linux system tray, with a menu of
   what's playing, play/pause, next, previous, love, and showing or quitting dust (Linux
   through StatusNotifierItem, on GNOME it needs the AppIndicator extension).
-- **Global shortcuts** (off until turned on in Settings → *General*): play/pause, next,
+- **Global shortcuts** (off until turned on in Settings → *Shortcuts*): play/pause, next,
   previous, love and don't play this from any app, with dust in the background: `⌃⌥⌘` with
   P, N, B, L, D on macOS, Ctrl+Alt+Shift with Space, Right, Left, Up, Down on Windows and
   Linux (X11, Wayland doesn't let apps set them).
@@ -427,7 +427,7 @@ finds a setting by its name or other words for it: "eq", "scrobble", "speaker") 
 of sections on the left:
 
 - **General:** appearance (System, Dark or Light), the accent colour, the size of text and
-  controls, track notifications, the menu bar / tray icon, global shortcuts and the alarm.
+  controls, track notifications, the menu bar / tray icon and the alarm.
 - **Account:** who's logged in where (with *Switch profile* and log out), streaming
   quality (Deezer: MP3 128, MP3 320 or FLAC), listening reports: *Share listening with
   Deezer* (history, Flow and Last.fm scrobbling) or *Report plays to the server*, for the
@@ -440,10 +440,11 @@ of sections on the left:
   the new-to-you marks go too), **lyrics** and **artist genres** (no MusicBrainz lookups).
   Turned off, a part is hidden everywhere: sidebar, panel tabs, menus, shortcuts and the
   command palette. What it saved is kept and comes back when it's turned on again. Below
-  them, which pages the sidebar lists (Home and Search always).
+  them, which pages the sidebar lists (Home always).
 - **Devices:** **AirPlay** (off: no looking for speakers on the network. On: the speakers
   found, click one to play on it) and the phone remote.
 - **Crate & history:** keep them on this computer or sync them through a folder.
+- **Shortcuts:** the keyboard shortcuts, and global shortcuts on or off.
 - **About:** dust's logo and version, checking for updates automatically (on by default)
   or now, *Support dust* (Ko-fi), links to the website (knez.dev), the source code, the
   release notes of the version you have, *Report a problem* and the MIT license, and the
@@ -555,6 +556,8 @@ DUST_LOG=debug dust --tone "Living Room"   # ...on an AirPlay speaker, with pack
 ```
 
 ## Shortcuts
+
+Also listed in Settings → *Shortcuts*.
 
 | | macOS | Windows and Linux |
 |---|---|---|

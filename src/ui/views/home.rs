@@ -12,8 +12,10 @@ use crate::ui::style::{colors, metrics, typography as ty};
 use crate::ui::widgets::{self, CardClick, text_left};
 use eframe::egui::{self, Sense, Ui, pos2, vec2};
 
+/// Height of [`title_row`].
+const TITLE_ROW: f32 = 26.0;
 /// Height [`card_row`] takes: spacing, section title and one row of cards.
-pub(in crate::ui) const CARD_ROW_HEIGHT: f32 = 26.0 + 20.0 + 10.0 + metrics::HOME_CARD + metrics::CARD_TEXT;
+pub(in crate::ui) const CARD_ROW_HEIGHT: f32 = 26.0 + TITLE_ROW + 10.0 + metrics::HOME_CARD + metrics::CARD_TEXT;
 
 impl App {
     pub(in crate::ui) fn home_page(&mut self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
@@ -42,8 +44,9 @@ impl App {
         let mut reload = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let (r, _) = ui.allocate_exact_size(vec2(196.0, 22.0), Sense::hover());
             let line = self.client.as_ref().map(|c| c.tagline()).unwrap_or_default();
+            let width = ui.painter().layout_no_wrap(line.clone(), ty::META.font(), p.dim).size().x;
+            let (r, _) = ui.allocate_exact_size(vec2(width + 6.0, 22.0), Sense::hover());
             text_left(ui.painter(), pos2(r.left(), r.center().y), &line, ty::META, p.dim, r.width());
             reload = widgets::icon_button(ui, Icon::Refresh, 12.0, p.dim).on_hover_text("Refresh").clicked();
         });
@@ -98,23 +101,15 @@ pub(in crate::ui) fn card_strip(
     items: &[&Item],
     acts: &mut Actions,
 ) {
-    egui::ScrollArea::horizontal()
-        .id_salt(id)
-        .auto_shrink([false, true])
-        // Bar visibility animation on these rows never settled and kept the UI
-        // redrawing while idle; trackpad and shift-scroll still work.
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for item in items {
-                    item_card(ui, covers, item, acts);
-                }
-            });
-        });
+    widgets::sideways(ui, id, 32.0, metrics::HOME_CARD / 2.0, |ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        for item in items {
+            item_card(ui, covers, item, acts);
+        }
+    });
 }
 
-/// A section's title in small capitals, with "see all →" on the right when there's
+/// A section's title, with "see all →" on the right when there's
 /// a page with all of it.
 pub(in crate::ui) fn section_title(ui: &mut Ui, section: &Section, acts: &mut Actions) {
     let link = section.more.as_ref().map(|more| (more, "see all →"));
@@ -124,11 +119,11 @@ pub(in crate::ui) fn section_title(ui: &mut Ui, section: &Section, acts: &mut Ac
     }
 }
 
-/// A title in small capitals, with a link on the right when there's one (an id
+/// A title over a row of cards, with a link on the right when there's one (an id
 /// for it, unique on the page, and its label); returns whether it was clicked.
 pub(in crate::ui) fn title_row(ui: &mut Ui, title: &str, link: Option<(impl std::hash::Hash + std::fmt::Debug, &str)>) -> bool {
     let p = colors();
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), TITLE_ROW), Sense::hover());
     let mut title_width = r.width();
     let mut clicked = false;
     if let Some((id, label)) = link {
@@ -137,7 +132,7 @@ pub(in crate::ui) fn title_row(ui: &mut Ui, title: &str, link: Option<(impl std:
         clicked = widgets::text_link(ui, ("see-all", id), at, label, ty::META, p.accent, p.text, width).0.clicked();
         title_width -= width + 16.0;
     }
-    text_left(ui.painter(), pos2(r.left(), r.center().y), &title.to_uppercase(), ty::OVERLINE, p.dim, title_width);
+    text_left(ui.painter(), pos2(r.left(), r.center().y), title, ty::SECTION_TITLE, p.text, title_width);
     clicked
 }
 

@@ -28,14 +28,13 @@ pub enum AlarmChange {
 impl App {
     pub(in crate::ui) fn alarm_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         let prefs = &self.prefs;
-        widgets::caption(ui, "ALARM");
         let now = jiff::Zoned::now().datetime();
         let sub = if prefs.alarm_on {
-            format!("{} · while dust is open and the computer awake", next_label(now, prefs.alarm_at, prefs.alarm_days))
+            format!("{} · with dust open and the computer awake", next_label(now, prefs.alarm_at, prefs.alarm_days))
         } else {
-            "Wake up to Flow, a radio station or a playlist, the volume coming up slowly".to_string()
+            "Wake up to Flow, a radio station or a playlist".to_string()
         };
-        if widgets::switch_row(ui, "Alarm", Some(&sub), prefs.alarm_on, true).clicked() {
+        if widgets::switch_row(ui, Some(Icon::Timer), "Alarm", Some(&sub), prefs.alarm_on, true).clicked() {
             acts.push(Action::Alarm(AlarmChange::On(!prefs.alarm_on)));
         }
         if !prefs.alarm_on {

@@ -21,6 +21,8 @@ pub const MINI_PLAYER: KeyboardShortcut = KeyboardShortcut::new(COMMAND_SHIFT, K
 pub const STAGE: KeyboardShortcut = KeyboardShortcut::new(COMMAND_SHIFT, Key::F);
 /// The track playing onto the playlist used last.
 pub const ADD_TO_RECENT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
+/// Every track of the list on screen.
+pub const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
 /// Back and forward through pages: ⌘← / ⌘→, Alt+← / Alt+→ elsewhere.
 const NAV: Modifiers = if MAC { Modifiers::COMMAND } else { Modifiers::ALT };
 pub const BACK: KeyboardShortcut = KeyboardShortcut::new(NAV, Key::ArrowLeft);

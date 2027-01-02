@@ -1,5 +1,5 @@
 //! The Settings window: a search box and the sections on the left (General,
-//! Account, Sound, Features & sidebar, Devices, Crate & history, About), the
+//! Account, Sound, Features & sidebar, Devices, Crate & history, Shortcuts, About), the
 //! section's settings on the right, or what the search found. Opens from the
 //! account menu or with ⌘, (Ctrl+, elsewhere).
 
@@ -10,6 +10,7 @@ use crate::settings::{MAX_CROSSFADE, UI_SCALES};
 use crate::ui::action::{Action, Actions};
 use crate::ui::app::App;
 use crate::ui::notify;
+use crate::ui::shortcuts;
 use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{Accent, Appearance, colors, palette, radius, typography as ty};
 use crate::ui::switches::{Page, Switch};
@@ -31,7 +32,7 @@ const WEBSITE: &str = "https://knez.dev";
 /// Where dust can be supported (a tip, never asked for).
 const SUPPORT: &str = "https://ko-fi.com/domknez";
 /// What dust is, under its name in About.
-const TAGLINE: &str = "A free and open source music player for Deezer, Navidrome and your own music files.";
+const TAGLINE: &str = "Free and open source, for Deezer, Navidrome and your own files.";
 /// The equalizer's presets.
 const PRESETS: [(&str, Gains); 5] = [
     ("Flat", [0.0; 5]),
@@ -54,13 +55,36 @@ pub enum Section {
     /// AirPlay speakers and the phone remote.
     Devices,
     Sync,
+    /// The keyboard shortcuts, and the ones that work from any app.
+    Shortcuts,
     /// The version, updates and help.
     About,
 }
 
 impl Section {
-    pub(in crate::ui) const ALL: [Section; 7] =
-        [Section::General, Section::Account, Section::Sound, Section::Features, Section::Devices, Section::Sync, Section::About];
+    pub(in crate::ui) const ALL: [Section; 8] = [
+        Section::General,
+        Section::Account,
+        Section::Sound,
+        Section::Features,
+        Section::Devices,
+        Section::Sync,
+        Section::Shortcuts,
+        Section::About,
+    ];
+
+    fn icon(self) -> Icon {
+        match self {
+            Section::General => Icon::Settings,
+            Section::Account => Icon::Person,
+            Section::Sound => Icon::Volume,
+            Section::Features => Icon::Grid,
+            Section::Devices => Icon::Speaker,
+            Section::Sync => Icon::Crate,
+            Section::Shortcuts => Icon::Keyboard,
+            Section::About => Icon::Info,
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -70,20 +94,8 @@ impl Section {
             Section::Features => "Features & sidebar",
             Section::Devices => "Devices",
             Section::Sync => "Crate & history",
+            Section::Shortcuts => "Shortcuts",
             Section::About => "About",
-        }
-    }
-
-    /// The line under its title.
-    fn about(self) -> &'static str {
-        match self {
-            Section::General => "How dust looks, and what it tells you",
-            Section::Account => "The account dust plays from",
-            Section::Sound => "How playback sounds, on this computer and on speakers",
-            Section::Features => "Turn off the parts of dust you don't use, and pick the sidebar's pages",
-            Section::Devices => "Speakers to play on, and a phone to control dust from",
-            Section::Sync => "Where your Crate and play history are kept",
-            Section::About => "The version, updates, links and help",
         }
     }
 }
@@ -134,7 +146,8 @@ const FINDABLE: &[(Section, &str, &str, Needs)] = &[
         "tray system tray status icon menu bar mini controls",
         Needs::Nothing,
     ),
-    (Section::General, "Global shortcuts", "hotkeys keyboard background media keys system wide", Needs::Nothing),
+    (Section::Shortcuts, "Keyboard shortcuts", "keys hotkeys", Needs::Nothing),
+    (Section::Shortcuts, "Global shortcuts", "hotkeys keyboard background media keys system wide", Needs::Nothing),
     (Section::Devices, "Party mode", "guests party queue add songs friends", Needs::Nothing),
     (Section::Sync, "Sync through a folder", "icloud dropbox syncthing google drive computers", Needs::Nothing),
     (Section::Sync, "Export the Crate", "markdown json copy save", Needs::Nothing),
@@ -168,7 +181,7 @@ fn find(query: &str, offered: impl Fn(Needs) -> bool) -> Vec<(Section, &'static 
 impl App {
     /// Open (or close) Settings on its shortcut.
     pub(in crate::ui) fn settings_shortcut(&self, ctx: &egui::Context, acts: &mut Actions) {
-        if ctx.input_mut(|i| i.consume_shortcut(&crate::ui::shortcuts::SETTINGS)) {
+        if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::SETTINGS)) {
             acts.push(Action::ShowSettings(!self.show_settings));
         }
     }
@@ -228,7 +241,7 @@ impl App {
                         let hits = found.iter().filter(|(s, _)| *s == section).count();
                         let hint = (hits > 0).then(|| hits.to_string());
                         let selected = !searching && self.settings_section == section;
-                        if widgets::sidebar_item(ui, section.label(), hint.as_deref(), selected).clicked() {
+                        if widgets::sidebar_item(ui, section.icon(), section.label(), hint.as_deref(), selected).clicked() {
                             self.open_section(section, acts);
                             query.clear();
                         }
@@ -248,7 +261,7 @@ impl App {
                             if searching {
                                 self.search_results(ui, &found, &mut query, acts);
                             } else {
-                                heading(ui, self.settings_section.label(), self.settings_section.about());
+                                heading(ui, self.settings_section.label());
                                 self.settings_section(ui, st, acts);
                             }
                         });
@@ -272,7 +285,7 @@ impl App {
 
     /// What the search found, by section; picking one opens its section.
     fn search_results(&self, ui: &mut Ui, found: &[(Section, &str)], query: &mut String, acts: &mut Actions) {
-        heading(ui, "Search", &format!("Settings matching “{}”", query.trim()));
+        heading(ui, "Search");
         if found.is_empty() {
             note(ui, "Nothing matches. Try “sound”, “speaker” or “backup”.");
             return;
@@ -284,7 +297,7 @@ impl App {
                 widgets::caption(ui, &section.label().to_uppercase());
                 last = Some(*section);
             }
-            if widgets::menu_row(ui, None, title, None, false, colors().text).clicked() {
+            if widgets::menu_row(ui, Some(section.icon()), title, None, false, colors().text).clicked() {
                 self.open_section(*section, acts);
                 query.clear();
             }
@@ -307,6 +320,10 @@ impl App {
                 self.remote_settings(ui, acts);
             }
             Section::Sync => self.sync_settings(ui, acts),
+            Section::Shortcuts => {
+                self.shortcut_list(ui);
+                self.global_keys_settings(ui, acts);
+            }
             Section::About => self.about_settings(ui, acts),
         }
     }
@@ -318,35 +335,25 @@ impl App {
         self.accent_picker(ui, acts);
         ui.add_space(14.0);
         self.scale_picker(ui, acts);
+        ui.add_space(14.0);
         // Shown while on even where they can't show (any more), so it can go off.
         if notify::available() || self.prefs.notify_tracks {
-            ui.add_space(14.0);
-            widgets::caption(ui, "NOTIFICATIONS");
             let blocked = notify::blocked().filter(|_| self.prefs.notify_tracks);
-            let sub = blocked.unwrap_or("A notification for each new track while dust is out of sight");
-            if widgets::switch_row(ui, "Notify on track change", Some(sub), self.prefs.notify_tracks, true).clicked() {
+            let sub = blocked.unwrap_or("While dust is out of sight");
+            if widgets::switch_row(ui, Some(Icon::Bell), "Notify on track change", Some(sub), self.prefs.notify_tracks, true).clicked() {
                 acts.push(Action::ToggleNotifyTracks);
             }
         }
         self.tray_settings(ui, acts);
-        self.global_keys_settings(ui, acts);
-        ui.add_space(14.0);
         self.alarm_settings(ui, acts);
     }
 
     /// The menu bar (tray) icon: on or off.
     fn tray_settings(&self, ui: &mut Ui, acts: &mut Actions) {
-        ui.add_space(14.0);
-        let (caption, title) =
-            if cfg!(target_os = "macos") { ("MENU BAR", "Icon in the menu bar") } else { ("SYSTEM TRAY", "Icon in the system tray") };
-        widgets::caption(ui, caption);
+        let title = if cfg!(target_os = "macos") { "Icon in the menu bar" } else { "Icon in the system tray" };
         let on = self.prefs.tray;
-        let sub = Some(if cfg!(target_os = "linux") {
-            "What's playing, play, skip and love from its menu; on GNOME it needs the AppIndicator extension"
-        } else {
-            "What's playing, play, skip and love from its menu, and dust a click away"
-        });
-        if widgets::switch_row(ui, title, sub, on, true).clicked() {
+        let sub = cfg!(target_os = "linux").then_some("On GNOME, it needs the AppIndicator extension");
+        if widgets::switch_row(ui, Some(Icon::MiniPlayer), title, sub, on, true).clicked() {
             acts.push(Action::Tray(!on));
         }
         if let Some(error) = &self.tray_error {
@@ -354,13 +361,67 @@ impl App {
         }
     }
 
+    /// dust's keyboard shortcuts, without those of parts that are off.
+    fn shortcut_list(&self, ui: &mut Ui) {
+        use egui::gui_zoom::kb_shortcuts::{ZOOM_IN, ZOOM_OUT, ZOOM_RESET};
+        let keys = shortcuts::label;
+        let mut pages = vec![(Icon::Home, "Home", keys(&shortcuts::page(egui::Key::Num1)))];
+        pages.extend(
+            self.pages_on().into_iter().filter_map(|page| Some((page.icon(), page.label(), keys(&shortcuts::page(page.key_code()?))))),
+        );
+        pages.extend([
+            (Icon::Search, "Search", keys(&shortcuts::SEARCH)),
+            (Icon::ChevronLeft, "Back", keys(&shortcuts::BACK)),
+            (Icon::ChevronRight, "Forward", keys(&shortcuts::FORWARD)),
+        ]);
+        let mut playing = vec![
+            (Icon::Play, "Play or pause", "Space".to_string()),
+            (Icon::Plus, "Add to the last playlist used", keys(&shortcuts::ADD_TO_RECENT)),
+        ];
+        if self.prefs.crate_on {
+            playing.push((Icon::Crate, "Save to the Crate", keys(&shortcuts::SAVE_TO_CRATE)));
+        }
+        playing.extend([
+            (Icon::Expand, "Full-screen player", keys(&shortcuts::STAGE)),
+            (Icon::MiniPlayer, "Mini player", keys(&shortcuts::MINI_PLAYER)),
+        ]);
+        let mut app = vec![
+            (Icon::Search, "Commands", keys(&shortcuts::PALETTE)),
+            (Icon::Settings, "Settings", keys(&shortcuts::SETTINGS)),
+            (Icon::List, "Select every track", keys(&shortcuts::SELECT_ALL)),
+            (Icon::Plus, "Bigger", keys(&ZOOM_IN)),
+            (Icon::Minimize, "Smaller", keys(&ZOOM_OUT)),
+            (Icon::Refresh, "Normal size", keys(&ZOOM_RESET)),
+        ];
+        if cfg!(target_os = "macos") {
+            // The system's, from the menus.
+            let menus = [
+                (Icon::Maximize, "Full screen", "⌃⌘F"),
+                (Icon::Minimize, "Minimize", "⌘M"),
+                (Icon::Close, "Close the window", "⌘W"),
+                (Icon::LogOut, "Quit dust", "⌘Q"),
+            ];
+            app.extend(menus.map(|(icon, what, keys)| (icon, what, keys.to_string())));
+        }
+        for (i, (caption, rows)) in [("PAGES", pages), ("WHAT'S PLAYING", playing), ("DUST", app)].into_iter().enumerate() {
+            if i > 0 {
+                ui.add_space(14.0);
+            }
+            widgets::caption(ui, caption);
+            card(ui, |ui| {
+                for (icon, what, keys) in &rows {
+                    keys_row(ui, *icon, what, keys);
+                }
+            });
+        }
+    }
+
     /// Global shortcuts: on or off, and while on, the keys.
     fn global_keys_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         ui.add_space(14.0);
-        widgets::caption(ui, "GLOBAL SHORTCUTS");
         let on = self.prefs.global_keys;
-        let sub = Some("Play, skip, love and don't play from any app, with dust in the background");
-        if widgets::switch_row(ui, "Global shortcuts", sub, on, true).clicked() {
+        let sub = Some("From any app, with dust in the background");
+        if widgets::switch_row(ui, Some(Icon::Keyboard), "Global shortcuts", sub, on, true).clicked() {
             acts.push(Action::GlobalKeys(!on));
         }
         if let Some(error) = &self.global_keys_error {
@@ -369,15 +430,15 @@ impl App {
         }
         let Some(keys) = &self.global_keys else { return };
         ui.add_space(8.0);
-        for key in crate::ui::global_keys::GlobalKey::ALL {
-            let taken = keys.taken.contains(&key);
-            ui.horizontal(|ui| {
-                let shown = RichText::new(key.keys()).font(ty::BODY.font()).color(if taken { colors().faint } else { colors().text });
-                ui.add_sized([150.0, 20.0], egui::Label::new(shown));
-                let what = if taken { format!("{} — another app has these keys", key.label()) } else { key.label().to_string() };
-                ui.label(RichText::new(what).font(ty::META.font()).color(colors().dim));
-            });
-        }
+        card(ui, |ui| {
+            for key in crate::ui::global_keys::GlobalKey::ALL {
+                if keys.taken.contains(&key) {
+                    keys_row(ui, key.icon(), &format!("{} (another app has these keys)", key.label()), &key.keys());
+                } else {
+                    keys_row(ui, key.icon(), key.label(), &key.keys());
+                }
+            }
+        });
     }
 
     /// Who is logged in where, the streaming quality (a server plays its files as
@@ -411,9 +472,8 @@ impl App {
         }
         if self.features().listen_reports {
             ui.add_space(14.0);
-            widgets::caption(ui, "LISTENING");
             let (title, sub) = self.client.as_ref().map_or(("Report listens", ""), |c| c.listen_reports());
-            if widgets::switch_row(ui, title, Some(sub), self.prefs.report_listens, true).clicked() {
+            if widgets::switch_row(ui, Some(Icon::Streaming), title, Some(sub), self.prefs.report_listens, true).clicked() {
                 acts.push(Action::ToggleReportListens);
             }
         }
@@ -429,7 +489,7 @@ impl App {
     fn scrobbling_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         use crate::ui::scrobbling::ScrobbleAction;
         widgets::caption(ui, "SCROBBLING");
-        note(ui, "Songs heard on radio stations and local files. Deezer and music servers scrobble their own.");
+        note(ui, "Radio and local files only: Deezer and music servers scrobble their own.");
         let s = &self.scrobbling;
         let health = s.health();
         let state = |user: &str, error: Option<String>| match error {
@@ -451,7 +511,7 @@ impl App {
                 }
             }
             None => {
-                if action_row(ui, Icon::Globe, "Last.fm", "Sign in on last.fm, in your browser", "Connect…") {
+                if action_row(ui, Icon::Globe, "Last.fm", "Sign in from your browser", "Connect…") {
                     acts.push(Action::Scrobble(ScrobbleAction::ConnectLastFm));
                 }
             }
@@ -464,7 +524,7 @@ impl App {
             }
             None if s.listenbrainz_load.is_loading() => info_row(ui, Some(Icon::Globe), "ListenBrainz", "Checking the token…"),
             None => {
-                info_row(ui, Some(Icon::Globe), "ListenBrainz", "Paste your user token (listenbrainz.org → Settings)");
+                info_row(ui, Some(Icon::Globe), "ListenBrainz", "Your token is in listenbrainz.org → Settings");
                 let id = ui.make_persistent_id("listenbrainz-token");
                 let mut typed = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
                 ui.horizontal(|ui| {
@@ -517,8 +577,10 @@ impl App {
         for entry in entries {
             banned_row(ui, entry, acts);
         }
-        ui.add_space(6.0);
-        note(ui, "Flow, mixes and Crate radio leave these out; so does Deezer's own app, as it's the same list.");
+        if self.client.as_ref().is_some_and(|c| c.id() == crate::deezer::ID) {
+            ui.add_space(6.0);
+            note(ui, "Deezer's own app leaves these out too.");
+        }
     }
 
     /// The crossfade, loudness and the equalizer.
@@ -533,23 +595,24 @@ impl App {
                 acts.push(Action::Crossfade(picked));
             }
         }
-        note(ui, "Each track blends into the next. Not between tracks of the same album: those play gapless, as recorded.");
+        note(ui, "Tracks of the same album stay gapless.");
         ui.add_space(14.0);
 
-        widgets::caption(ui, "LOUDNESS");
         let even = self.prefs.even_loudness;
-        if widgets::switch_row(ui, "Even out loudness", Some("Quiet and loud tracks play at a similar level"), even, true).clicked() {
+        if widgets::switch_row(
+            ui,
+            Some(Icon::Volume),
+            "Even out loudness",
+            Some("Quiet and loud tracks play at a similar level"),
+            even,
+            true,
+        )
+        .clicked()
+        {
             acts.push(Action::EvenLoudness(!even));
         }
-        note(
-            ui,
-            "By how loud Deezer or your server says each track is. Off, tracks play as mastered; your volume stays as you set it either way.",
-        );
-        ui.add_space(14.0);
-
-        widgets::caption(ui, "EQUALIZER");
         let (on, gains) = (self.prefs.eq_on, self.prefs.eq);
-        if widgets::switch_row(ui, "Equalizer", Some("For music and podcasts, on this computer and on speakers"), on, true).clicked() {
+        if widgets::switch_row(ui, Some(Icon::Sliders), "Equalizer", None, on, true).clicked() {
             acts.push(Action::Eq(!on));
         }
         ui.add_space(6.0);
@@ -578,16 +641,14 @@ impl App {
                 }
             }
         }
-        note(ui, "Moving a band turns the equalizer on.");
     }
 
     /// Looking for AirPlay speakers, and while on, this computer and the speakers
     /// found to play on.
     fn speaker_settings(&self, ui: &mut Ui, st: &Status, acts: &mut Actions) {
         let p = colors();
-        widgets::caption(ui, "AIRPLAY SPEAKERS");
         let on = self.switch_on(Switch::AirPlay);
-        if widgets::switch_row(ui, "Look for AirPlay speakers", Some("Speakers on this network to play on"), on, true).clicked() {
+        if widgets::switch_row(ui, Some(Icon::AirPlay), "Look for AirPlay speakers", None, on, true).clicked() {
             acts.push(Action::Switch(Switch::AirPlay, !on));
         }
         if !on {
@@ -604,15 +665,16 @@ impl App {
                 acts.push(Action::Output(Output::AirPlay(speaker)));
             }
         }
-        note(ui, if any_found { "Pick one to play on it, as in the AirPlay menu by the volume." } else { "Looking for speakers…" });
+        if !any_found {
+            note(ui, "Looking for speakers…");
+        }
     }
 
     /// The phone remote: on or off, and while on, the QR code a phone scans.
     fn remote_settings(&self, ui: &mut Ui, acts: &mut Actions) {
-        widgets::caption(ui, "PHONE REMOTE");
         let on = self.prefs.remote_on;
-        let sub = Some("Control dust from a phone's browser on this network");
-        if widgets::switch_row(ui, "Phone remote", sub, on, true).clicked() {
+        let sub = Some("Control dust from a phone on this network");
+        if widgets::switch_row(ui, Some(Icon::Phone), "Phone remote", sub, on, true).clicked() {
             acts.push(Action::Remote(!on));
         }
         let Some(state) = &self.remote else {
@@ -631,7 +693,7 @@ impl App {
             ui.add_space(14.0);
             ui.vertical(|ui| {
                 ui.label(RichText::new("Scan it with the phone's camera").font(ty::BODY.font()).color(colors().text));
-                note(ui, "The phone stays let in: add the page to its home screen to keep it at hand.");
+                note(ui, "Anyone with this code can control dust: keep it to your own phones.");
                 ui.add_space(10.0);
                 let shown = url.split("/?").next().unwrap_or(&url);
                 ui.label(RichText::new(shown).font(ty::META.font()).color(colors().dim));
@@ -648,18 +710,15 @@ impl App {
                 });
             });
         });
-        ui.add_space(10.0);
-        note(ui, "Anyone with the code can control dust from this network, so keep it to your own phones.");
         self.party_settings(ui, acts);
     }
 
     /// Party mode: guests add songs from their phones, with a code of their own.
     fn party_settings(&self, ui: &mut Ui, acts: &mut Actions) {
         ui.add_space(18.0);
-        widgets::caption(ui, "PARTY MODE");
         let on = self.prefs.party;
-        let sub = Some("Guests add songs to Up next from their phones; they can't control playback");
-        if widgets::switch_row(ui, "Party mode", sub, on, true).clicked() {
+        let sub = Some("Guests add songs from their phones");
+        if widgets::switch_row(ui, Some(Icon::Person), "Party mode", sub, on, true).clicked() {
             acts.push(Action::Party(!on));
         }
         let Some(url) = self.remote.as_ref().and_then(|state| state.remote.guest_url()) else { return };
@@ -669,7 +728,7 @@ impl App {
             ui.add_space(14.0);
             ui.vertical(|ui| {
                 ui.label(RichText::new("Guests scan this one").font(ty::BODY.font()).color(colors().text));
-                note(ui, "They see what's playing and what's next, find songs and add up to three at a time, by name.");
+                note(ui, "Up to three songs each at a time. They can't control playback.");
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.link(RichText::new("Copy link").font(ty::SMALL.font()).color(colors().dim)).clicked() {
@@ -683,8 +742,6 @@ impl App {
                 });
             });
         });
-        ui.add_space(10.0);
-        note(ui, "Their songs wait in Up next with their names; remove any as usual.");
     }
 
     /// The version, updates, the log and reporting a problem.
@@ -709,11 +766,16 @@ impl App {
         ui.add_space(10.0);
         card(ui, |ui| {
             let status = self.updates.status();
-            if action_row(ui, Icon::Refresh, "Check for updates", &status, "Check now") {
-                acts.push(Action::CheckForUpdates);
+            // With one to install, the button does that, as the sidebar's does.
+            let (title, button, action) = match self.updates.install_label() {
+                Some(label) => ("Update dust", label, Action::InstallUpdate),
+                None => ("Check for updates", "Check now", Action::CheckForUpdates),
+            };
+            if action_row(ui, Icon::Refresh, title, &status, button) {
+                acts.push(action);
             }
             let auto = self.updates.auto;
-            if widgets::switch_row(ui, "Check automatically", Some("Asks GitHub about new versions"), auto, true).clicked() {
+            if widgets::switch_row(ui, Some(Icon::Timer), "Check automatically", None, auto, true).clicked() {
                 acts.push(Action::AutoUpdate(!auto));
             }
         });
@@ -723,30 +785,23 @@ impl App {
             widgets::caption(ui, "NEW IN THE UPDATE");
             card(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin::same(6)).show(ui, |ui| {
-                    ui.label(RichText::new(notes).font(ty::SECONDARY.font()).color(p.dim));
+                    for line in notes.lines() {
+                        // A version, or one of its changes.
+                        let (style, color) = if line.starts_with('•') { (ty::SECONDARY, p.dim) } else { (ty::ITEM.strong(), p.text) };
+                        ui.label(RichText::new(line).font(style.font()).color(color));
+                    }
                 });
             });
         }
         ui.add_space(14.0);
-        widgets::caption(ui, "SUPPORT");
         card(ui, |ui| {
-            link_row(ui, Icon::Heart, "Support dust", "Ko-fi · a coffee keeps it going", SUPPORT);
-        });
-        ui.add_space(14.0);
-        widgets::caption(ui, "LINKS");
-        card(ui, |ui| {
+            link_row(ui, Icon::Heart, "Support dust", "Ko-fi", SUPPORT);
             link_row(ui, Icon::Globe, "Website", "knez.dev", WEBSITE);
-            link_row(ui, Icon::Code, "Source code", REPOSITORY.trim_start_matches("https://"), REPOSITORY);
-            let notes = format!("{REPOSITORY}/releases/tag/v{version}");
-            link_row(ui, Icon::Note, "What's new", &format!("dust {version}"), &notes);
-            link_row(ui, Icon::Lyrics, "Report a problem", "GitHub issues · the log file helps", ISSUES);
-            link_row(ui, Icon::Document, "License", "MIT · free to use, change and share", &format!("{REPOSITORY}/blob/main/LICENSE"));
-        });
-        ui.add_space(14.0);
-        widgets::caption(ui, "HELP");
-        card(ui, |ui| {
-            let sub = Some("What happened with playback and AirPlay");
-            if widgets::menu_row(ui, None, "Show log file", sub, false, p.text).clicked() {
+            link_row(ui, Icon::Code, "Source code", "GitHub", REPOSITORY);
+            link_row(ui, Icon::Note, "What's new", version, &format!("{REPOSITORY}/releases/tag/v{version}"));
+            link_row(ui, Icon::Document, "License", "MIT", &format!("{REPOSITORY}/blob/main/LICENSE"));
+            link_row(ui, Icon::Lyrics, "Report a problem", "GitHub", ISSUES);
+            if widgets::menu_row(ui, Some(Icon::Folder), "Show log file", None, false, p.text).clicked() {
                 acts.push(Action::RevealLog);
             }
         });
@@ -755,37 +810,37 @@ impl App {
     /// The parts of dust that can be turned off; one that's off says its data is kept.
     fn feature_switches(&self, ui: &mut Ui, acts: &mut Actions) {
         widgets::caption(ui, "FEATURES");
-        let row = |ui: &mut Ui, acts: &mut Actions, switch: Switch, title: &str, sub: &str, keeps: bool| {
+        let row = |ui: &mut Ui, acts: &mut Actions, switch: Switch, icon: Icon, title: &str, sub: Option<&str>, keeps: bool| {
             let on = self.switch_on(switch);
-            let sub = if keeps && !on { "Off · what it saved is kept, and comes back with it" } else { sub };
-            if widgets::switch_row(ui, title, Some(sub), on, true).clicked() {
+            let sub = if keeps && !on { Some("Off · what it saved is kept") } else { sub };
+            if widgets::switch_row(ui, Some(icon), title, sub, on, true).clicked() {
                 acts.push(Action::Switch(switch, !on));
             }
         };
-        row(ui, acts, Switch::Crate, "Crate", "Save tracks, albums, artists and notes to check out later", true);
+        row(ui, acts, Switch::Crate, Icon::Crate, "Crate", Some("Music to check out later"), true);
         if self.features().releases {
-            let sub = "Albums, singles and EPs from artists you follow or play a lot go in your Crate as new";
+            let sub = "From artists you follow or play a lot";
             let on = self.prefs.release_alerts && self.prefs.crate_on;
-            if widgets::switch_row(ui, "    New releases to the Crate", Some(sub), on, self.prefs.crate_on).clicked() {
+            if widgets::switch_row(ui, Some(Icon::Calendar), "New releases to the Crate", Some(sub), on, self.prefs.crate_on).clicked() {
                 acts.push(Action::ReleaseAlerts(!self.prefs.release_alerts));
             }
         }
-        let sub = "What you've heard: the history tab, new-to-you marks, shuffle that favours the unheard";
-        row(ui, acts, Switch::History, "Play history", sub, true);
-        row(ui, acts, Switch::Lyrics, "Lyrics", "The lyrics page and its button", false);
-        row(ui, acts, Switch::Genres, "Artist genres", "Genre tags on artist pages, looked up on MusicBrainz", false);
+        let sub = Some("Also marks what's new to you, and shuffles it first");
+        row(ui, acts, Switch::History, Icon::Queue, "Play history", sub, true);
+        row(ui, acts, Switch::Lyrics, Icon::Lyrics, "Lyrics", None, false);
+        row(ui, acts, Switch::Genres, Icon::Note, "Artist genres", Some("Looked up on MusicBrainz"), false);
         let source = self.client.as_ref().map_or("the source", |c| c.id().name);
-        let sub = format!("Each song a radio station plays is looked up in {source}: the heart loves it there and saves it to your Crate");
-        row(ui, acts, Switch::RadioSongs, &format!("Radio songs in {source}"), &sub, false);
+        let sub = Some("To love what a station plays and save it to your Crate");
+        row(ui, acts, Switch::RadioSongs, Icon::Radio, &format!("Radio songs in {source}"), sub, false);
     }
 
-    /// Which pages the sidebar lists (Home and Search always).
+    /// Which pages the sidebar lists (Home always).
     fn sidebar_switches(&self, ui: &mut Ui, acts: &mut Actions) {
         widgets::caption(ui, "PAGES IN THE SIDEBAR");
         for page in Page::ALL.into_iter().filter(|p| self.has_page(*p)) {
             let switch = Switch::Page(page);
             let on = self.switch_on(switch);
-            if widgets::switch_row(ui, page.label(), None, on, true).clicked() {
+            if widgets::switch_row(ui, Some(page.icon()), page.label(), None, on, true).clicked() {
                 acts.push(Action::Switch(switch, !on));
             }
         }
@@ -860,11 +915,10 @@ impl App {
     }
 }
 
-/// A section's title, and the line under it.
-fn heading(ui: &mut Ui, title: &str, about: &str) {
+/// A section's title.
+fn heading(ui: &mut Ui, title: &str) {
     ui.label(RichText::new(title).font(ty::SECTION_TITLE.font()).color(colors().text));
-    note(ui, about);
-    ui.add_space(12.0);
+    ui.add_space(10.0);
 }
 
 /// A line that only says something: an optional icon, a title and a line under it.
@@ -907,6 +961,20 @@ fn action_row(ui: &mut Ui, icon: Icon, title: &str, sub: &str, button: &str) -> 
         widgets::pill(ui, button, None, false).clicked()
     })
     .inner
+}
+
+/// An icon and what a shortcut does, and its keys as a key cap at the right end.
+fn keys_row(ui: &mut Ui, icon: Icon, what: &str, keys: &str) {
+    let p = colors();
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, widgets::all_said(&[what, keys])));
+    let galley = ui.painter().layout_no_wrap(keys.to_string(), ty::META.font(), p.dim);
+    let size = vec2((galley.size().x + 14.0).max(24.0), 22.0);
+    let cap = Rect::from_center_size(pos2(rect.right() - 8.0 - size.x / 2.0, rect.center().y), size);
+    ui.painter().rect(cap, CornerRadius::same(radius::THUMB), p.bg, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    ui.painter().galley(cap.center() - galley.size() / 2.0, galley, p.dim);
+    icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(15.0)), icon, p.dim);
+    widgets::text_left(ui.painter(), pos2(rect.left() + 38.0, rect.center().y), what, ty::ITEM, p.text, cap.left() - rect.left() - 48.0);
 }
 
 /// A link: icon and name, where it leads at the right end; opens it when clicked.

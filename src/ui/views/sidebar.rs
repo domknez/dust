@@ -16,8 +16,8 @@ const FOOTER: f32 = 56.0;
 /// Height of the fade between the playlist list and the account card.
 const FADE: f32 = 28.0;
 
-/// Space between the playlists and dust's own pages.
-const DUST_GAP: f32 = 10.0;
+/// Space between the groups: the source's pages, its playlists and dust's own pages.
+const GROUP_GAP: f32 = 10.0;
 /// A group caption's row and the space under it (with the gaps between them).
 const CAPTION_HEIGHT: f32 = 18.0 + 6.0 + 4.0 + 6.0;
 
@@ -60,28 +60,24 @@ impl App {
         let source = self.client.as_ref().map_or_else(String::new, |c| c.id().name.to_uppercase());
         group_caption(ui, &source);
         ui.spacing_mut().item_spacing.y = 1.0;
-        if widgets::sidebar_item(ui, "Home", Some(&shortcuts::label(&shortcuts::page(Key::Num1))), self.browse.view == View::Home).clicked()
-        {
+        if widgets::sidebar_item(ui, Icon::Home, "Home", None, self.browse.view == View::Home).clicked() {
             acts.push(Action::Open(View::Home));
-        }
-        if widgets::sidebar_item(ui, "Search", Some(&shortcuts::label(&shortcuts::SEARCH)), self.browse.view == View::Search).clicked() {
-            acts.push(Action::OpenSearch);
         }
         for page in self.pages_on().into_iter().filter(|p| !p.is_dusts()) {
             self.page_item(ui, page, acts);
         }
         ui.spacing_mut().item_spacing.y = 6.0;
-        // "PLAYLISTS / n ›" folds the list away or brings it back; + makes a new,
+        // "PLAYLISTS ›" folds the list away or brings it back; + makes a new,
         // empty playlist.
-        ui.add_space(18.0);
+        ui.add_space(GROUP_GAP);
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-        let caption = format!("PLAYLISTS / {}", self.library.playlists.len());
-        let width = ui.painter().layout_no_wrap(caption.clone(), ty::OVERLINE.font(), colors().dim).size().x;
+        let caption = "PLAYLISTS";
+        let width = ui.painter().layout_no_wrap(caption.to_string(), ty::OVERLINE.font(), colors().dim).size().x;
         let fold = Rect::from_min_max(row.min, pos2((row.left() + width + 34.0).min(row.right() - 28.0), row.bottom()));
         let fold = ui.interact(fold, ui.scope_id().with("fold-playlists"), Sense::click());
         widgets::button_named(&fold, "");
         let caption_color = if fold.hovered() { colors().text } else { colors().dim };
-        text_left(ui.painter(), pos2(row.left() + 10.0, row.center().y), &caption, ty::OVERLINE, caption_color, row.width() - 40.0);
+        text_left(ui.painter(), pos2(row.left() + 10.0, row.center().y), caption, ty::OVERLINE, caption_color, row.width() - 40.0);
         let open = ui.ctx().animate_bool(ui.scope_id().with("playlists-open"), self.prefs.sidebar_playlists);
         disclosure(ui.painter(), pos2(row.left() + width + 22.0, row.center().y), 8.0, open, caption_color);
         let hint = if self.prefs.sidebar_playlists { "Hide playlists" } else { "Show playlists" };
@@ -123,13 +119,10 @@ impl App {
                     ui.painter().rect_filled(rect, CornerRadius::same(radius::ROW), if selected { p.raised } else { p.hover });
                 }
                 let art_size = metrics::SIDEBAR_ART;
-                let art = Rect::from_min_size(pos2(rect.left() + 10.0, rect.center().y - art_size / 2.0), Vec2::splat(art_size));
+                let art = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - art_size / 2.0), Vec2::splat(art_size));
                 widgets::cover(ui, &mut self.covers, playlist.picture.as_ref(), metrics::THUMB_PX, art, 3);
-                let count = playlist.count.to_string();
-                let count_width = ui.painter().layout_no_wrap(count.clone(), ty::META.font(), p.faint).size().x;
-                ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, count, ty::META.font(), p.faint);
-                let x = art.right() + 10.0;
-                let width = rect.right() - x - count_width - 18.0;
+                let x = art.right() + 8.0;
+                let width = rect.right() - x - 10.0;
                 let title_color = if selected || resp.hovered() { p.text } else { p.dim };
                 text_left(ui.painter(), pos2(x, rect.center().y), &playlist.title, ty::BODY, title_color, width);
                 if let Some(mode) = widgets::queue_menu(&resp) {
@@ -158,8 +151,7 @@ impl App {
 
     fn page_item(&self, ui: &mut Ui, page: Page, acts: &mut Actions) {
         let view = page.view();
-        let keys = page.key_code().map(|key| shortcuts::label(&shortcuts::page(key)));
-        if widgets::sidebar_item(ui, page.label(), keys.as_deref(), self.browse.view == view).clicked() {
+        if widgets::sidebar_item(ui, page.icon(), page.label(), None, self.browse.view == view).clicked() {
             acts.push(Action::Open(view));
         }
     }
@@ -171,7 +163,7 @@ impl App {
         if own.is_empty() && !self.prefs.crate_on {
             return;
         }
-        ui.add_space(DUST_GAP);
+        ui.add_space(GROUP_GAP);
         group_caption(ui, "DUST");
         ui.spacing_mut().item_spacing.y = 1.0;
         for page in own {
@@ -181,7 +173,7 @@ impl App {
         if self.prefs.crate_on {
             let new = self.crates.store.new_count(self.data_key());
             let count = (new > 0).then(|| new.to_string());
-            if widgets::sidebar_item(ui, "Crate", count.as_deref(), self.browse.view == View::Crate).clicked() {
+            if widgets::sidebar_item(ui, Icon::Crate, "Crate", count.as_deref(), self.browse.view == View::Crate).clicked() {
                 acts.push(Action::OpenCrate(None, None));
             }
         }
@@ -194,7 +186,7 @@ impl App {
         if rows == 0 {
             return 0.0;
         }
-        DUST_GAP + CAPTION_HEIGHT + rows as f32 * (metrics::NAV_ROW + 1.0) + 6.0
+        GROUP_GAP + CAPTION_HEIGHT + rows as f32 * (metrics::NAV_ROW + 1.0) + 6.0
     }
 
     /// Account card; opens the account menu.

@@ -210,7 +210,17 @@ impl Updates {
         }
     }
 
-    /// The sidebar button was clicked. Returns a restart when the update was
+    /// What Settings' button says while there's an update to install. After one that
+    /// failed to install, the download page, as the sidebar's button offers.
+    pub fn install_label(&self) -> Option<&'static str> {
+        match &self.state {
+            State::Ready(..) => Some("Restart"),
+            State::Manual(_) | State::Failed(..) => Some("Download"),
+            State::UpToDate | State::Downloading { .. } => None,
+        }
+    }
+
+    /// The sidebar button, or Settings', was clicked. Returns a restart when the update was
     /// swapped in; the caller relaunches and quits.
     fn act(&mut self, ctx: &egui::Context) -> Option<Restart> {
         match std::mem::replace(&mut self.state, State::UpToDate) {
@@ -358,6 +368,7 @@ mod tests {
         let mut updates = Updates::new(true);
         updates.state = State::Failed(release.clone(), "read-only".into());
         assert_eq!(updates.status(), "Couldn't install dust 99.0.0: read-only");
+        assert_eq!(updates.install_label(), Some("Download"), "Settings offers the download page too");
         checked(&mut updates, Ok(Some(release)));
         assert!(matches!(updates.state, State::Manual(_)));
     }

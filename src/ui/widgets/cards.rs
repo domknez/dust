@@ -72,7 +72,11 @@ pub fn play_knob(ui: &Ui, center: egui::Pos2, half: f32) {
 }
 
 /// Height of [`flow_panel`] and [`now_playing_card`].
-pub const FLOW_PANEL: f32 = 176.0;
+pub const FLOW_PANEL: f32 = 152.0;
+/// A mood's chip on it: its height, the room around its name and the gap to the next.
+const CHIP_HEIGHT: f32 = 28.0;
+const CHIP_PADDING: f32 = 20.0;
+const CHIP_GAP: f32 = 4.0;
 
 /// The Flow panel: title, a lime play button for plain Flow and the moods as a
 /// segmented row (`moods` are (id, label); the playing one is lit). Deezer's genre
@@ -87,25 +91,24 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
     let painter = ui.painter_at(rect);
     let corner = CornerRadius::same(radius::PANEL);
     painter.rect_filled(rect, corner, p.surface);
-    sound_bars(&painter, Rect::from_min_max(pos2(rect.center().x, rect.top()), rect.max));
     painter.rect_stroke(rect, corner, egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
     let left = rect.left() + 20.0;
     text_left(&painter, pos2(left, rect.top() + 26.0), line, ty::META, p.dim, rect.width() - 100.0);
     let mut pick = None;
-    let title_end = text_left(&painter, pos2(left, rect.top() + 74.0), name, ty::HERO, p.text, 200.0).right();
+    let title_end = text_left(&painter, pos2(left, rect.top() + 62.0), name, ty::HERO_SMALL, p.text, 200.0).right();
 
     let (genres, moods): (Vec<_>, Vec<_>) = moods.iter().copied().partition(|(id, _)| !radio && id.starts_with(GENRE_FLOW));
     let tab_id = ui.scope_id().with("flow-tab");
     let on_genres = ui.data(|d| d.get_temp::<bool>(tab_id)).unwrap_or_else(|| playing.is_some_and(|m| m.starts_with(GENRE_FLOW)));
+    let mut x = title_end + 22.0;
     let on_genres = if genres.is_empty() || moods.is_empty() {
         !genres.is_empty()
     } else {
-        let mut x = title_end + 22.0;
         let mut chosen = on_genres;
         for (label, is_genres) in [("moods", false), ("genres", true)] {
             let font = ty::META.font();
             let size = painter.layout_no_wrap(label.into(), font.clone(), p.text).size();
-            let tab = Rect::from_min_size(pos2(x - 4.0, rect.top() + 60.0), vec2(size.x + 8.0, 28.0));
+            let tab = Rect::from_min_size(pos2(x - 4.0, rect.top() + 50.0), vec2(size.x + 8.0, 28.0));
             let resp = ui.interact(tab, ui.scope_id().with(("flow-tab", label)), Sense::click());
             let on = chosen == is_genres;
             choice_named(&resp, label, on);
@@ -126,6 +129,9 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
     let moods = if on_genres { genres } else { moods };
 
     let play = Rect::from_min_size(pos2(rect.right() - 68.0, rect.top() + 20.0), Vec2::splat(48.0));
+    // Between the title and the play button, over the moods.
+    let bars = Rect::from_min_max(pos2(rect.center().x.max(x), rect.top() + 16.0), pos2(play.left() - 12.0, rect.bottom() - 64.0));
+    sound_bars(&painter, bars);
     let resp = ui.interact(play, ui.scope_id().with("flow-play"), Sense::click());
     button_named(&resp, &format!("Play {name}"));
     let resp = resp.on_hover_text(format!("Play {name}"));
@@ -136,53 +142,52 @@ pub fn flow_panel(ui: &mut Ui, moods: &[(&str, &str)], playing: Option<&str>, ra
         pick = Some(None);
     }
 
-    // Moods: chips in a tray along the bottom, as many as fit.
-    let chip_h = 28.0;
-    let tray_top = rect.bottom() - 20.0 - chip_h - 6.0;
-    let mut x = left + 3.0;
-    let mut chips = Vec::new();
-    for &(id, label) in &moods {
-        let label = label.to_lowercase();
-        let width = painter.layout_no_wrap(label.clone(), ty::META.font(), p.text).size().x + 20.0;
-        if x + width > rect.right() - 23.0 {
-            break;
-        }
-        chips.push((Rect::from_min_size(pos2(x, tray_top + 3.0), vec2(width, chip_h)), id, label));
-        x += width + 4.0;
+    // Moods: chips in a tray along the bottom, which scrolls when they don't all fit.
+    if moods.is_empty() {
+        return pick;
     }
-    if let Some(last) = chips.last() {
-        let tray = Rect::from_min_max(pos2(left, tray_top), pos2(last.0.right() + 3.0, tray_top + chip_h + 6.0));
-        painter.rect_filled(tray, CornerRadius::same(radius::CONTROL), p.bg);
-        painter.rect_stroke(tray, CornerRadius::same(radius::CONTROL), egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
-    }
-    for (chip, id, label) in chips {
-        let resp = ui.interact(chip, ui.scope_id().with(("flow-mood", id)), Sense::click());
-        let on = playing == Some(id);
-        choice_named(&resp, &label, on);
-        let (bg, fg) = match (on, resp.hovered()) {
-            (true, _) => (Some(p.accent_fill), p.on_accent),
-            (false, true) => (Some(p.raised), p.text),
-            (false, false) => (None, p.dim),
-        };
-        if let Some(bg) = bg {
-            painter.rect_filled(chip, CornerRadius::same(radius::SEGMENT), bg);
+    let chips: Vec<_> = moods
+        .iter()
+        .map(|&(id, label)| (id, painter.layout_no_wrap(label.to_lowercase(), ty::META.font(), egui::Color32::PLACEHOLDER)))
+        .collect();
+    let wanted = chips.iter().map(|(_, label)| label.size().x + CHIP_PADDING + CHIP_GAP).sum::<f32>() - CHIP_GAP + 6.0;
+    let size = vec2(wanted.min(rect.width() - 40.0), CHIP_HEIGHT + 6.0);
+    let tray = Rect::from_min_size(pos2(left, rect.bottom() - 20.0 - size.y), size);
+    painter.rect_filled(tray, CornerRadius::same(radius::CONTROL), p.bg);
+    painter.rect_stroke(tray, CornerRadius::same(radius::CONTROL), egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    // Its own Ui, for the panel to keep its height in the page's layout.
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(tray.shrink(3.0)));
+    super::sideways(&mut row, ("flow-moods", on_genres), 24.0, CHIP_HEIGHT / 2.0, |ui| {
+        ui.spacing_mut().item_spacing.x = CHIP_GAP;
+        for (id, label) in chips {
+            let (chip, resp) = ui.allocate_exact_size(vec2(label.size().x + CHIP_PADDING, CHIP_HEIGHT), Sense::click());
+            let on = playing == Some(id);
+            choice_named(&resp, label.text(), on);
+            let (bg, fg) = match (on, resp.hovered()) {
+                (true, _) => (Some(p.accent_fill), p.on_accent),
+                (false, true) => (Some(p.raised), p.text),
+                (false, false) => (None, p.dim),
+            };
+            if let Some(bg) = bg {
+                ui.painter().rect_filled(chip, CornerRadius::same(radius::SEGMENT), bg);
+            }
+            ui.painter().galley(chip.center() - label.size() / 2.0, label, fg);
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                pick = Some(Some(id.to_string()));
+            }
         }
-        painter.text(chip.center(), Align2::CENTER_CENTER, label, ty::META.font(), fg);
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            pick = Some(Some(id.to_string()));
-        }
-    }
+    });
     pick
 }
 
-/// Faint lime bars, like a still of a level meter, behind the Flow panel.
+/// Faint lime bars, like a still of a level meter, on the Flow panel.
 fn sound_bars(painter: &egui::Painter, area: Rect) {
     let lime = colors().accent;
     let mut x = area.left() + 24.0;
     let mut i = 0.0_f32;
     while x < area.right() - 8.0 {
         let level = (0.5 + 0.5 * (i * 0.55).sin() * (i * 0.17).cos()).abs();
-        let h = area.height() * (0.15 + 0.6 * level);
+        let h = area.height() * (0.2 + 0.8 * level);
         let bar = Rect::from_center_size(pos2(x, area.center().y), vec2(4.0, h));
         painter.rect_filled(bar, CornerRadius::ZERO, lime.gamma_multiply(0.08 + 0.18 * level));
         x += 12.0;

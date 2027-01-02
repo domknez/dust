@@ -8,7 +8,7 @@ use crate::ui::app::App;
 use crate::ui::covers::Covers;
 use crate::ui::crate_store::{About, Thing};
 use crate::ui::files;
-use crate::ui::format::total_clock;
+use crate::ui::format::{count, total_clock};
 use crate::ui::playlist_edit::{Dialog, Edit};
 use crate::ui::playlist_file::Format;
 use crate::ui::plays::when;
@@ -17,7 +17,7 @@ use crate::ui::style::icons::{self, Icon};
 use crate::ui::style::{colors, metrics, radius, typography as ty};
 use crate::ui::views::home::{CARD_ROW_HEIGHT, card_strip, has_card, title_row};
 use crate::ui::widgets::{self, Columns, Playlists, RowMenu, Table, TrackMenu, column_captions, text_left};
-use eframe::egui::{self, Color32, CornerRadius, Key, KeyboardShortcut, Modifiers, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, CornerRadius, Key, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
 /// Search page: title and result count, then card rows, then the table captions.
 const SEARCH_TOP: f32 = 64.0;
@@ -174,7 +174,10 @@ impl App {
         let counts: Vec<String> = std::iter::once((self.browse.tracks.len(), "tracks"))
             .chain(self.browse.search_sections.iter().map(|s| (s.items.len(), s.title.as_str())))
             .filter(|(n, _)| *n > 0)
-            .map(|(n, what)| format!("{n} {}", what.to_lowercase()))
+            .map(|(n, what)| {
+                let what = what.to_lowercase();
+                count(n, what.strip_suffix('s').unwrap_or(&what))
+            })
             .collect();
         text_left(ui.painter(), head.min + vec2(0.0, 54.0), &counts.join(" · "), ty::BODY, p.dim, head.width());
         if self.browse.search_sections.is_empty() {
@@ -202,7 +205,7 @@ impl App {
         });
         if !self.browse.tracks.is_empty() {
             let y = rows.bottom() + 22.0 + 14.0;
-            text_left(ui.painter(), pos2(head.left(), y), "TRACKS", ty::OVERLINE, p.dim, head.width());
+            text_left(ui.painter(), pos2(head.left(), y), "Tracks", ty::SECTION_TITLE, p.text, head.width());
         }
     }
 
@@ -445,7 +448,7 @@ impl App {
         if count == 0 || ui.ctx().memory(|m| m.focused().is_some()) {
             return;
         }
-        if ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A))) {
+        if ui.input_mut(|i| i.consume_shortcut(&crate::ui::shortcuts::SELECT_ALL)) {
             self.browse.selection.all(count);
         }
         if !self.browse.selection.is_empty() && ui.input(|i| i.key_pressed(Key::Escape)) {

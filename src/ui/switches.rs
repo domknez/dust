@@ -9,11 +9,12 @@
 use super::action::Action;
 use super::app::{App, SidePanel};
 use super::state::{ChannelView, View};
+use super::style::icons::Icon;
 use super::widgets::TrackMenu;
 use crate::output::Output;
 use eframe::egui::{self, Key};
 
-/// A page of the sidebar that can be hidden. Home and Search always show.
+/// A page of the sidebar that can be hidden. Home always shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Loved,
@@ -66,6 +67,20 @@ impl Page {
             Page::NewReleases => "New releases",
             Page::Discover => "Discover",
             Page::Radio => "Radio",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Page::Loved => Icon::HeartOutline,
+            Page::Playlists => Icon::List,
+            Page::Albums => Icon::Disc,
+            Page::Artists => Icon::Person,
+            Page::Podcasts => Icon::Mic,
+            Page::Explore => Icon::Compass,
+            Page::NewReleases => Icon::Calendar,
+            Page::Discover => Icon::Sparkle,
+            Page::Radio => Icon::Radio,
         }
     }
 
