@@ -19,7 +19,7 @@ your computer), with AirPlay 2 streaming built in.**
 <p>
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/home-light.png">
-  <img src="assets/screenshots/home-dark.png" width="100%" alt="dust home page in the Graphite look: Flow with its moods, album rows, playlists in the sidebar and the player bar with a waveform seek bar, playing on an AirPlay speaker">
+  <img src="assets/screenshots/home-dark.png" width="100%" alt="dust home page with a local music library: the sidebar with an icon for each page and the playlists, Flow with its moods, rows of albums, and the player bar with a waveform seek bar">
 </picture>
 </p>
 
